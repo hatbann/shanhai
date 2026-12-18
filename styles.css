@@ -186,12 +186,22 @@ h2 { font-size: 15px; color: var(--muted); margin: 20px 0 8px; }
 .show-sub { font-size: clamp(18px, 5vw, 28px); margin: 16px 0 0; word-break: break-all; }
 .show-py { font-size: 18px; color: var(--muted); margin: 16px 0 0; }
 .show-ko { font-size: 16px; color: var(--muted); margin: 6px 0 0; }
-.show-actions { display: flex; gap: 8px; }
+.show-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .show-actions > * {
-  flex: 1; padding: 14px 6px; border-radius: 12px; border: none; text-align: center; white-space: nowrap;
+  padding: 14px 6px; border-radius: 12px; border: none; text-align: center; white-space: nowrap;
   background: var(--bg); font-weight: 600; text-decoration: none; color: var(--text);
 }
+.show-actions > .wide { grid-column: 1 / -1; }
+.show-actions > .primary { background: var(--red); color: #fff; font-size: 17px; padding: 16px 6px; }
 .show-actions > [hidden] { display: none; }
+
+/* 장소 카드의 고덕 버튼 */
+.amap-btn {
+  flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  width: 52px; height: 52px; border-radius: 12px; background: var(--red-soft); color: var(--red);
+  font-size: 11px; font-weight: 700; text-decoration: none; line-height: 1.2;
+}
+.amap-btn span { font-size: 20px; }
 
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 16px);

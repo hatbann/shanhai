@@ -73,9 +73,30 @@
     }
   }
 
+  // ---------- 지도 ----------
+  // 고덕 공식 URI API. callnative=1: 앱이 깔려 있으면 앱으로 열기 시도
+  const amapUrl = q =>
+    `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&city=${encodeURIComponent("上海")}&callnative=1&src=shanghai-pocket`;
+  const appleUrl = q => `https://maps.apple.com/?q=${encodeURIComponent(q)}`;
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    toast(`"${text}" 복사했어요. 고덕 검색창에 붙여넣으세요`);
+  }
+
   // ---------- 크게 보여주기 ----------
   const show = $("#show");
   let speakText = "";
+  let copyValue = "";
 
   function openShow({ zh, sub = "", py = "", ko = "", mapQuery = "" }) {
     $("#show-zh").textContent = zh;
@@ -83,16 +104,17 @@
     $("#show-py").textContent = py;
     $("#show-ko").textContent = ko;
     speakText = sub ? `${zh}。${sub}` : zh;
-    const amap = $("#show-map-amap"), apple = $("#show-map-apple");
+    const amap = $("#show-map-amap"), apple = $("#show-map-apple"), copy = $("#show-copy");
     if (mapQuery) {
-      const q = encodeURIComponent(mapQuery);
-      amap.href = `https://uri.amap.com/search?keyword=${q}&city=上海`;
-      apple.href = `https://maps.apple.com/?q=${q}`;
+      amap.href = amapUrl(mapQuery);
+      apple.href = appleUrl(mapQuery);
+      copyValue = mapQuery;
     }
-    amap.hidden = apple.hidden = !mapQuery;
+    amap.hidden = apple.hidden = copy.hidden = !mapQuery;
     show.hidden = false;
     history.pushState({ show: true }, "");
   }
+  $("#show-copy").addEventListener("click", () => copyText(copyValue));
   function closeShow() {
     if (show.hidden) return;
     show.hidden = true;
@@ -208,6 +230,7 @@
           ${p.addr ? `<div class="py">${esc(p.addr)}</div>` : ""}
           ${p.memo ? `<div class="memo">📝 ${esc(p.memo)}</div>` : ""}
         </div>
+        <a class="amap-btn" href="${esc(amapUrl(p.zh))}" target="_blank" rel="noopener"><span>🗺</span>고덕</a>
         <button class="icon-btn" data-act="del" aria-label="삭제">🗑</button>
       </li>`).join("")
       : `<li class="empty">아직 장소가 없어요.<br>숙소부터 중국어 이름으로 저장해 두세요.</li>`;
@@ -235,7 +258,7 @@
     if (!li || !act) return;
     const p = state.places.find(x => x.id === li.dataset.id);
     if (act === "show") {
-      openShow({ zh: p.zh, sub: p.addr, py: "请带我去这里", ko: `여기로 가 주세요 · ${p.ko}`, mapQuery: p.addr || p.zh });
+      openShow({ zh: p.zh, sub: p.addr, py: "请带我去这里", ko: `여기로 가 주세요 · ${p.ko}`, mapQuery: p.zh });
     }
     if (act === "del" && confirm(`"${p.ko}"을(를) 삭제할까요?`)) {
       state.places = state.places.filter(x => x.id !== p.id);
