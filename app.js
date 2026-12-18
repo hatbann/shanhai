@@ -79,6 +79,22 @@
     `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&city=${encodeURIComponent("上海")}&callnative=1&src=shanghai-pocket`;
   const appleUrl = q => `https://maps.apple.com/?q=${encodeURIComponent(q)}`;
 
+  // 고덕 공유 문구("【高德地图】... https://surl.amap.com/xxx")에서 고덕 링크만 뽑기
+  // 반환: 링크 문자열 / "" (입력 없음) / null (고덕 링크가 아님)
+  function parseAmapLink(text) {
+    text = (text || "").trim();
+    if (!text) return "";
+    const m = text.match(/https?:\/\/[^\s"'<>，。]+/i);
+    if (!m) return null;
+    try {
+      const u = new URL(m[0]);
+      const ok = /(^|\.)(amap\.com|gaode\.com)$/i.test(u.hostname);
+      return ok ? u.href.replace(/^http:/i, "https:") : null;
+    } catch { return null; }
+  }
+  // 장소에 고덕 링크가 있으면 그걸, 없으면 이름 검색
+  const placeAmapUrl = p => p.amap || amapUrl(p.zh);
+
   async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
@@ -98,23 +114,50 @@
   let speakText = "";
   let copyValue = "";
 
-  function openShow({ zh, sub = "", py = "", ko = "", mapQuery = "" }) {
+  let showPlaceId = null;
+
+  function setShowAmap(place) {
+    const amap = $("#show-map-amap"), setBtn = $("#show-set-amap");
+    amap.href = placeAmapUrl(place);
+    amap.textContent = place.amap ? "🗺 고덕지도에서 열기 🔗" : "🗺 고덕지도에서 열기";
+    setBtn.textContent = place.amap ? "🔗 고덕 링크 바꾸기 / 지우기" : "🔗 고덕 링크 붙이기";
+  }
+
+  // place가 있으면 지도 버튼들을 보여줌
+  function openShow({ zh, sub = "", py = "", ko = "", place = null }) {
     $("#show-zh").textContent = zh;
     $("#show-sub").textContent = sub;
     $("#show-py").textContent = py;
     $("#show-ko").textContent = ko;
     speakText = sub ? `${zh}。${sub}` : zh;
-    const amap = $("#show-map-amap"), apple = $("#show-map-apple"), copy = $("#show-copy");
-    if (mapQuery) {
-      amap.href = amapUrl(mapQuery);
-      apple.href = appleUrl(mapQuery);
-      copyValue = mapQuery;
+    showPlaceId = place?.id || null;
+    if (place) {
+      setShowAmap(place);
+      $("#show-map-apple").href = appleUrl(place.zh);
+      copyValue = place.zh;
     }
-    amap.hidden = apple.hidden = copy.hidden = !mapQuery;
+    ["#show-map-amap", "#show-map-apple", "#show-copy", "#show-set-amap"].forEach(s => ($(s).hidden = !place));
     show.hidden = false;
     history.pushState({ show: true }, "");
   }
   $("#show-copy").addEventListener("click", () => copyText(copyValue));
+
+  $("#show-set-amap").addEventListener("click", () => {
+    const p = state.places.find(x => x.id === showPlaceId);
+    if (!p) return;
+    const input = prompt(
+      "고덕 앱에서 장소 → 공유(分享) → 복사한 내용을 붙여넣으세요.\n비워 두고 확인을 누르면 저장한 링크를 지우고 이름 검색으로 돌아가요.",
+      p.amap || ""
+    );
+    if (input === null) return;
+    const link = parseAmapLink(input);
+    if (link === null) return toast("고덕 링크(amap.com)를 찾지 못했어요");
+    p.amap = link;
+    store.set("places", state.places);
+    setShowAmap(p);
+    renderPlaces();
+    toast(link ? "고덕 링크를 저장했어요" : "링크를 지웠어요. 이름으로 검색해요");
+  });
   function closeShow() {
     if (show.hidden) return;
     show.hidden = true;
@@ -230,7 +273,7 @@
           ${p.addr ? `<div class="py">${esc(p.addr)}</div>` : ""}
           ${p.memo ? `<div class="memo">📝 ${esc(p.memo)}</div>` : ""}
         </div>
-        <a class="amap-btn" href="${esc(amapUrl(p.zh))}" target="_blank" rel="noopener"><span>🗺</span>고덕</a>
+        <a class="amap-btn" href="${esc(placeAmapUrl(p))}" target="_blank" rel="noopener"><span>🗺</span>고덕${p.amap ? "🔗" : ""}</a>
         <button class="icon-btn" data-act="del" aria-label="삭제">🗑</button>
       </li>`).join("")
       : `<li class="empty">아직 장소가 없어요.<br>숙소부터 중국어 이름으로 저장해 두세요.</li>`;
@@ -258,7 +301,7 @@
     if (!li || !act) return;
     const p = state.places.find(x => x.id === li.dataset.id);
     if (act === "show") {
-      openShow({ zh: p.zh, sub: p.addr, py: "请带我去这里", ko: `여기로 가 주세요 · ${p.ko}`, mapQuery: p.zh });
+      openShow({ zh: p.zh, sub: p.addr, py: "请带我去这里", ko: `여기로 가 주세요 · ${p.ko}`, place: p });
     }
     if (act === "del" && confirm(`"${p.ko}"을(를) 삭제할까요?`)) {
       state.places = state.places.filter(x => x.id !== p.id);
@@ -270,9 +313,11 @@
   $("#place-form").addEventListener("submit", e => {
     e.preventDefault();
     const f = new FormData(e.target);
+    const amap = parseAmapLink(f.get("amap"));
+    if (amap === null) return toast("고덕 링크(amap.com)를 찾지 못했어요. 칸을 비우거나 다시 붙여넣으세요");
     addPlace({
-      ko: f.get("ko").trim(), zh: f.get("zh").trim(),
-      addr: f.get("addr").trim(), memo: f.get("memo").trim(), day: f.get("day")
+      ko: f.get("ko").trim(), zh: f.get("zh").trim(), addr: f.get("addr").trim(),
+      amap, memo: f.get("memo").trim(), day: f.get("day")
     });
     e.target.reset();
     toast("장소를 저장했어요");
@@ -307,7 +352,7 @@
       const data = JSON.parse(raw.startsWith(SHARE_PREFIX) ? raw.slice(SHARE_PREFIX.length) : raw);
       const key = p => `${p.zh}|${p.day || ""}`;
       const have = new Set(state.places.map(key));
-      const newPlaces = (data.places || []).filter(p => p.zh && !have.has(key(p))).map(p => ({ ...p, id: uid() }));
+      const newPlaces = (data.places || []).filter(p => p.zh && !have.has(key(p))).map(p => ({ ...p, amap: parseAmapLink(p.amap) || "", id: uid() }));
       const havePh = new Set(state.myPhrases.map(p => p.zh));
       const newPhrases = (data.myPhrases || []).filter(p => p.zh && !havePh.has(p.zh));
       state.places = [...state.places, ...newPlaces];
