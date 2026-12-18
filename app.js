@@ -21,16 +21,21 @@
     favs: store.get("favs", []),
     myPhrases: store.get("myPhrases", []),
     places: store.get("places", []),
-    checks: store.get("checks", {}),
+    expenses: store.get("expenses", []),
+    names: store.get("names", { a: "나", b: "친구" }),
     rate: store.get("rate", 200),
     phraseCat: "기본",
-    day: null
+    day: null,
+    editingPlaceId: null,
+    editingExpId: null
   };
 
   const esc = (s = "") => String(s).replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[c]);
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const fmt = n => Math.round(n).toLocaleString("ko-KR");
+  const fmtCny = n => (Math.round(n * 10) / 10).toLocaleString("ko-KR");
 
   function toast(msg) {
     const t = $("#toast");
@@ -44,27 +49,32 @@
     const z = n => String(n).padStart(2, "0");
     return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
   }
+  function nowHHMM(d = new Date()) {
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
   function dayLabel(iso) {
     const d = new Date(iso + "T00:00:00");
     return `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]})`;
   }
+  const dayNo = iso => TRIP_DAYS.indexOf(iso) + 1;
+  const todayInTrip = () => TRIP_DAYS.includes(localISO());
 
   // ---------- 탭 ----------
+  function goTab(name) {
+    document.querySelectorAll(".bottom button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + name));
+    window.scrollTo(0, 0);
+  }
   document.querySelectorAll(".bottom button").forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".bottom button").forEach(b => b.classList.toggle("active", b === btn));
-      document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + btn.dataset.tab));
-      window.scrollTo(0, 0);
-    });
+    btn.addEventListener("click", () => goTab(btn.dataset.tab));
   });
 
   // ---------- D-day ----------
   function renderDday() {
     const today = localISO();
-    const idx = TRIP_DAYS.indexOf(today);
     const el = $("#dday");
-    if (idx >= 0) {
-      el.textContent = `여행 ${idx + 1}일차 · ${dayLabel(today)}`;
+    if (todayInTrip()) {
+      el.textContent = `여행 ${dayNo(today)}일차 · ${dayLabel(today)}`;
     } else if (today < TRIP_DAYS[0]) {
       const diff = Math.round((new Date(TRIP_DAYS[0] + "T00:00:00") - new Date(today + "T00:00:00")) / 86400000);
       el.textContent = `D-${diff}`;
@@ -74,7 +84,7 @@
   }
 
   // ---------- 지도 ----------
-  // 고덕 공식 URI API. callnative=1: 앱이 깔려 있으면 앱으로 열기 시도
+  // 고덕 공식 URI API (웹). callnative=1: 앱이 깔려 있으면 앱으로 열기 시도
   const amapUrl = q =>
     `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&city=${encodeURIComponent("上海")}&callnative=1&src=shanghai-pocket`;
   const appleUrl = q => `https://maps.apple.com/?q=${encodeURIComponent(q)}`;
@@ -147,17 +157,16 @@
   const show = $("#show");
   let speakText = "";
   let copyValue = "";
-
   let showPlaceId = null;
+  const PLACE_BTNS = ["#show-map-amap", "#show-map-apple", "#show-copy", "#show-set-amap", "#show-edit"];
 
   function setShowAmap(place) {
-    const amap = $("#show-map-amap"), setBtn = $("#show-set-amap");
-    amap.href = placeAmapUrl(place);
-    amap.textContent = place.amap ? "🗺 고덕지도에서 열기 🔗" : "🗺 고덕지도에서 열기";
-    setBtn.textContent = place.amap ? "🔗 고덕 링크 바꾸기 / 지우기" : "🔗 고덕 링크 붙이기";
+    $("#show-map-amap").href = placeAmapUrl(place);
+    $("#show-map-amap").textContent = place.amap ? "🗺 고덕지도에서 열기 🔗" : "🗺 고덕지도에서 열기";
+    $("#show-set-amap").textContent = place.amap ? "🔗 고덕 링크 바꾸기" : "🔗 고덕 링크 붙이기";
   }
 
-  // place가 있으면 지도 버튼들을 보여줌
+  // place가 있으면 지도·수정 버튼들을 보여줌
   function openShow({ zh, sub = "", py = "", ko = "", place = null }) {
     $("#show-zh").textContent = zh;
     $("#show-sub").textContent = sub;
@@ -170,20 +179,22 @@
       $("#show-map-apple").href = appleUrl(place.zh);
       copyValue = place.zh;
     }
-    ["#show-map-amap", "#show-map-apple", "#show-copy", "#show-set-amap"].forEach(s => ($(s).hidden = !place));
+    PLACE_BTNS.forEach(s => ($(s).hidden = !place));
     show.hidden = false;
     history.pushState({ show: true }, "");
   }
+  const showPlace = () => state.places.find(x => x.id === showPlaceId);
+
   $("#show-copy").addEventListener("click", () => copyText(copyValue));
   $("#show-map-amap").addEventListener("click", e => {
-    const p = state.places.find(x => x.id === showPlaceId);
+    const p = showPlace();
     if (!p) return;
     e.preventDefault();
     openAmap(p);
   });
 
   $("#show-set-amap").addEventListener("click", () => {
-    const p = state.places.find(x => x.id === showPlaceId);
+    const p = showPlace();
     if (!p) return;
     const input = prompt(
       "고덕 앱에서 장소 → 공유(分享) → 복사한 내용을 붙여넣으세요.\n비워 두고 확인을 누르면 저장한 링크를 지우고 이름 검색으로 돌아가요.",
@@ -198,6 +209,14 @@
     renderPlaces();
     toast(link ? "고덕 링크를 저장했어요" : "링크를 지웠어요. 이름으로 검색해요");
   });
+
+  $("#show-edit").addEventListener("click", () => {
+    const p = showPlace();
+    if (!p) return;
+    history.back();
+    startEditPlace(p);
+  });
+
   function closeShow() {
     if (show.hidden) return;
     show.hidden = true;
@@ -288,42 +307,100 @@
     toast("문장을 추가했어요");
   });
 
-  // ---------- 장소 ----------
+  // ---------- 일정 (장소 + 시간) ----------
   const DAY_OPTIONS = [
     { v: "all", label: "전체" },
     ...TRIP_DAYS.map((d, i) => ({ v: d, label: `${i + 1}일차 ${dayLabel(d)}` })),
     { v: "", label: "날짜 미정" }
   ];
 
-  function renderPlaces() {
-    $("#day-chips").innerHTML = DAY_OPTIONS.map(o =>
-      `<button class="chip ${o.v === state.day ? "active" : ""}" data-day="${o.v}">${o.label}</button>`
-    ).join("");
+  // 날짜 순 → 시간 순 (시간 없는 건 그날 맨 뒤) → 추가한 순
+  function sortPlaces(list) {
+    const dayIdx = p => (p.day ? TRIP_DAYS.indexOf(p.day) : 99);
+    return list
+      .map((p, i) => ({ p, i }))
+      .sort((x, y) =>
+        dayIdx(x.p) - dayIdx(y.p) ||
+        (x.p.time || "99:99").localeCompare(y.p.time || "99:99") ||
+        x.i - y.i)
+      .map(x => x.p);
+  }
 
-    $("#place-day").innerHTML = DAY_OPTIONS.filter(o => o.v !== "all").map(o =>
-      `<option value="${o.v}" ${o.v === (state.day === "all" ? "" : state.day) ? "selected" : ""}>${o.label}</option>`
-    ).join("");
+  // 여행 중이면 오늘 일정에서 지금/다음 찾기
+  function nowNext() {
+    const today = localISO();
+    if (!todayInTrip()) return {};
+    const timed = sortPlaces(state.places.filter(p => p.day === today && p.time));
+    const now = nowHHMM();
+    const past = timed.filter(p => p.time <= now);
+    return { cur: past[past.length - 1], next: timed.find(p => p.time > now) };
+  }
 
-    const list = state.day === "all" ? state.places : state.places.filter(p => (p.day || "") === state.day);
-    $("#place-list").innerHTML = list.length ? list.map(p => `
-      <li class="card" data-id="${p.id}">
+  function placeCard(p, { showDay, badge }) {
+    return `
+      <li class="card ${badge ? "is-" + badge.cls : ""}" data-id="${p.id}">
         <div class="card-main" data-act="show">
-          <div class="ko">${state.day === "all" && p.day ? `<span class="tag">${dayLabel(p.day)}</span>` : ""}${esc(p.ko)}</div>
+          <div class="ko">
+            ${badge ? `<span class="badge ${badge.cls}">${badge.text}</span>` : ""}
+            ${showDay && p.day ? `<span class="tag">${dayLabel(p.day)}</span>` : ""}
+            ${p.time ? `<span class="time">${esc(p.time)}</span>` : ""}${esc(p.ko)}
+          </div>
           <div class="zh">${esc(p.zh)}</div>
           ${p.addr ? `<div class="py">${esc(p.addr)}</div>` : ""}
           ${p.memo ? `<div class="memo">📝 ${esc(p.memo)}</div>` : ""}
         </div>
         <a class="amap-btn" data-act="amap" href="${esc(placeAmapUrl(p))}" target="_blank" rel="noopener"><span>🗺</span>고덕${p.amap ? "🔗" : ""}</a>
         <button class="icon-btn" data-act="del" aria-label="삭제">🗑</button>
-      </li>`).join("")
-      : `<li class="empty">아직 장소가 없어요.<br>숙소부터 중국어 이름으로 저장해 두세요.</li>`;
+      </li>`;
+  }
+
+  function renderPlaces() {
+    $("#day-chips").innerHTML = DAY_OPTIONS.map(o =>
+      `<button class="chip ${o.v === state.day ? "active" : ""}" data-day="${o.v}">${o.label}</button>`
+    ).join("");
+
+    if (!state.editingPlaceId) {
+      $("#place-day").innerHTML = DAY_OPTIONS.filter(o => o.v !== "all").map(o =>
+        `<option value="${o.v}" ${o.v === (state.day === "all" ? "" : state.day) ? "selected" : ""}>${o.label}</option>`
+      ).join("");
+    }
+
+    // 지금 / 다음 배너
+    const { cur, next } = nowNext();
+    const banner = $("#now-next");
+    banner.hidden = !(cur || next);
+    banner.innerHTML = [
+      cur ? `<button data-id="${cur.id}"><small>지금</small><b>${esc(cur.time)} ${esc(cur.ko)}</b></button>` : "",
+      next ? `<button data-id="${next.id}" class="next"><small>다음</small><b>${esc(next.time)} ${esc(next.ko)}</b></button>` : ""
+    ].join("");
+
+    const badgeFor = p =>
+      p === cur ? { cls: "now", text: "지금" } : p === next ? { cls: "next", text: "다음" } : null;
+
+    let html = "";
+    if (state.day === "all") {
+      // 날짜별 묶어서 보여주기
+      let lastDay = null;
+      for (const p of sortPlaces(state.places)) {
+        const d = p.day || "";
+        if (d !== lastDay) {
+          html += `<li class="day-head">${d ? `${dayNo(d)}일차 · ${dayLabel(d)}` : "날짜 미정"}</li>`;
+          lastDay = d;
+        }
+        html += placeCard(p, { showDay: false, badge: badgeFor(p) });
+      }
+    } else {
+      const list = sortPlaces(state.places.filter(p => (p.day || "") === state.day));
+      html = list.map(p => placeCard(p, { showDay: false, badge: badgeFor(p) })).join("");
+    }
+    $("#place-list").innerHTML = html ||
+      `<li class="empty">아직 일정이 없어요.<br>숙소부터 중국어 이름으로 저장해 두세요.</li>`;
 
     $("#suggest-list").innerHTML = D.suggestedPlaces.map((s, i) => `
       <li><span>${esc(s.ko)} · ${esc(s.zh)}</span><button data-i="${i}">추가</button></li>`).join("");
   }
 
-  function addPlace(p) {
-    state.places = [...state.places, { id: uid(), ...p }];
+  function savePlaces() {
     store.set("places", state.places);
     renderPlaces();
   }
@@ -335,6 +412,16 @@
     renderPlaces();
   });
 
+  $("#now-next").addEventListener("click", e => {
+    const b = e.target.closest("[data-id]");
+    const p = b && state.places.find(x => x.id === b.dataset.id);
+    if (p) openPlace(p);
+  });
+
+  function openPlace(p) {
+    openShow({ zh: p.zh, sub: p.addr, py: "请带我去这里", ko: `여기로 가 주세요 · ${p.ko}`, place: p });
+  }
+
   $("#place-list").addEventListener("click", e => {
     const li = e.target.closest("li[data-id]");
     const act = e.target.closest("[data-act]")?.dataset.act;
@@ -344,27 +431,63 @@
       e.preventDefault();
       openAmap(p);
     }
-    if (act === "show") {
-      openShow({ zh: p.zh, sub: p.addr, py: "请带我去这里", ko: `여기로 가 주세요 · ${p.ko}`, place: p });
-    }
+    if (act === "show") openPlace(p);
     if (act === "del" && confirm(`"${p.ko}"을(를) 삭제할까요?`)) {
       state.places = state.places.filter(x => x.id !== p.id);
-      store.set("places", state.places);
-      renderPlaces();
+      if (state.editingPlaceId === p.id) resetPlaceForm();
+      savePlaces();
     }
   });
 
-  $("#place-form").addEventListener("submit", e => {
+  // 장소 추가 / 수정 폼
+  const placeForm = $("#place-form");
+
+  function resetPlaceForm() {
+    state.editingPlaceId = null;
+    placeForm.reset();
+    $("#place-form-wrap summary").textContent = "＋ 일정 추가";
+    $("#place-submit").textContent = "저장";
+    $("#place-cancel").hidden = true;
+    renderPlaces();
+  }
+
+  function startEditPlace(p) {
+    state.editingPlaceId = p.id;
+    goTab("places");
+    renderPlaces();
+    const f = placeForm.elements;
+    f.ko.value = p.ko; f.zh.value = p.zh; f.addr.value = p.addr || "";
+    f.amap.value = p.amap || ""; f.memo.value = p.memo || ""; f.time.value = p.time || "";
+    $("#place-day").innerHTML = DAY_OPTIONS.filter(o => o.v !== "all").map(o =>
+      `<option value="${o.v}" ${o.v === (p.day || "") ? "selected" : ""}>${o.label}</option>`).join("");
+    $("#place-form-wrap").open = true;
+    $("#place-form-wrap summary").textContent = `✏️ "${p.ko}" 수정 중`;
+    $("#place-submit").textContent = "수정 저장";
+    $("#place-cancel").hidden = false;
+    setTimeout(() => $("#place-form-wrap").scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  }
+
+  $("#place-cancel").addEventListener("click", resetPlaceForm);
+
+  placeForm.addEventListener("submit", e => {
     e.preventDefault();
-    const f = new FormData(e.target);
+    const f = new FormData(placeForm);
     const amap = parseAmapLink(f.get("amap"));
     if (amap === null) return toast("고덕 링크(amap.com)를 찾지 못했어요. 칸을 비우거나 다시 붙여넣으세요");
-    addPlace({
+    const data = {
       ko: f.get("ko").trim(), zh: f.get("zh").trim(), addr: f.get("addr").trim(),
-      amap, memo: f.get("memo").trim(), day: f.get("day")
-    });
-    e.target.reset();
-    toast("장소를 저장했어요");
+      amap, memo: f.get("memo").trim(), day: f.get("day"), time: f.get("time") || ""
+    };
+    if (state.editingPlaceId) {
+      state.places = state.places.map(p => (p.id === state.editingPlaceId ? { ...p, ...data } : p));
+      toast("수정했어요");
+    } else {
+      state.places = [...state.places, { id: uid(), ...data }];
+      toast("일정을 저장했어요");
+    }
+    store.set("places", state.places);
+    $("#place-form-wrap").open = false;
+    resetPlaceForm();
   });
 
   $("#suggest-list").addEventListener("click", e => {
@@ -372,14 +495,23 @@
     if (!b) return;
     const s = D.suggestedPlaces[b.dataset.i];
     const day = state.day === "all" ? "" : state.day;
-    addPlace({ ko: s.ko, zh: s.zh, addr: s.addr, memo: "", day });
+    state.places = [...state.places, { id: uid(), ko: s.ko, zh: s.zh, addr: s.addr, memo: "", day, time: "", amap: "" }];
+    savePlaces();
     toast(`${s.ko} 추가${day ? ` (${dayLabel(day)})` : ""}`);
   });
 
-  // 공유
+  // 지금/다음 표시를 1분마다 갱신
+  setInterval(() => { if (todayInTrip()) renderPlaces(); }, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) { renderDday(); renderPlaces(); }
+  });
+
+  // ---------- 공유 (일정·문장·지출) ----------
   const SHARE_PREFIX = "SHANGHAI-POCKET:";
   $("#export-btn").addEventListener("click", async () => {
-    const payload = SHARE_PREFIX + JSON.stringify({ v: 1, places: state.places, myPhrases: state.myPhrases });
+    const payload = SHARE_PREFIX + JSON.stringify({
+      v: 2, places: state.places, myPhrases: state.myPhrases, expenses: state.expenses, names: state.names
+    });
     try {
       await navigator.clipboard.writeText(payload);
       toast("복사했어요. 카톡으로 친구에게 보내세요");
@@ -392,24 +524,49 @@
 
   $("#import-btn").addEventListener("click", () => {
     const raw = $("#import-text").value.trim();
+    let data;
     try {
-      const data = JSON.parse(raw.startsWith(SHARE_PREFIX) ? raw.slice(SHARE_PREFIX.length) : raw);
-      const key = p => `${p.zh}|${p.day || ""}`;
-      const have = new Set(state.places.map(key));
-      const newPlaces = (data.places || []).filter(p => p.zh && !have.has(key(p))).map(p => ({ ...p, amap: parseAmapLink(p.amap) || "", id: uid() }));
-      const havePh = new Set(state.myPhrases.map(p => p.zh));
-      const newPhrases = (data.myPhrases || []).filter(p => p.zh && !havePh.has(p.zh));
-      state.places = [...state.places, ...newPlaces];
-      state.myPhrases = [...state.myPhrases, ...newPhrases];
-      store.set("places", state.places);
-      store.set("myPhrases", state.myPhrases);
-      $("#import-text").value = "";
-      renderPlaces();
-      renderPhrases();
-      toast(`장소 ${newPlaces.length}개, 문장 ${newPhrases.length}개를 가져왔어요`);
+      data = JSON.parse(raw.startsWith(SHARE_PREFIX) ? raw.slice(SHARE_PREFIX.length) : raw);
     } catch {
-      toast("텍스트 형식이 올바르지 않아요");
+      return toast("텍스트 형식이 올바르지 않아요");
     }
+    // 일정: 같은 날 같은 장소는 건너뜀
+    const key = p => `${p.zh}|${p.day || ""}`;
+    const have = new Set(state.places.map(key));
+    const newPlaces = (data.places || [])
+      .filter(p => p && p.zh && !have.has(key(p)))
+      .map(p => ({
+        id: uid(), ko: String(p.ko || p.zh), zh: String(p.zh), addr: String(p.addr || ""),
+        memo: String(p.memo || ""), day: TRIP_DAYS.includes(p.day) ? p.day : "",
+        time: /^\d{2}:\d{2}$/.test(p.time || "") ? p.time : "", amap: parseAmapLink(p.amap) || ""
+      }));
+    // 문장
+    const havePh = new Set(state.myPhrases.map(p => p.zh));
+    const newPhrases = (data.myPhrases || [])
+      .filter(p => p && p.zh && !havePh.has(p.zh))
+      .map(p => ({ ko: String(p.ko || ""), zh: String(p.zh), py: String(p.py || "") }));
+    // 지출: id로 중복 제거. 친구 폰에서 이름이 반대로 돼 있으면(나↔친구) 낸 사람도 바꿈
+    const swap = data.names && data.names.a === state.names.b && data.names.b === state.names.a && data.names.a !== data.names.b;
+    const haveExp = new Set(state.expenses.map(x => x.id));
+    const newExp = (data.expenses || [])
+      .filter(x => x && x.id && !haveExp.has(x.id) && Number(x.cny) > 0)
+      .map(x => ({
+        id: String(x.id), day: TRIP_DAYS.includes(x.day) ? x.day : TRIP_DAYS[0], cny: Number(x.cny),
+        item: String(x.item || ""), split: ["half", "self", "other"].includes(x.split) ? x.split : "half",
+        payer: swap ? (x.payer === "a" ? "b" : "a") : (x.payer === "b" ? "b" : "a")
+      }));
+
+    state.places = [...state.places, ...newPlaces];
+    state.myPhrases = [...state.myPhrases, ...newPhrases];
+    state.expenses = [...state.expenses, ...newExp];
+    store.set("places", state.places);
+    store.set("myPhrases", state.myPhrases);
+    store.set("expenses", state.expenses);
+    $("#import-text").value = "";
+    renderPlaces();
+    renderPhrases();
+    renderExpenses();
+    toast(`일정 ${newPlaces.length}개, 문장 ${newPhrases.length}개, 지출 ${newExp.length}개를 가져왔어요`);
   });
 
   // ---------- 메뉴 ----------
@@ -417,7 +574,7 @@
     q = q.trim().toLowerCase();
     const match = (...xs) => !q || xs.some(x => (x || "").toLowerCase().includes(q));
     const dishes = D.dishes.filter(d => match(d.zh, d.ko, d.desc, d.py));
-    $("#dish-list").innerHTML = dishes.length ? dishes.map((d, i) => `
+    $("#dish-list").innerHTML = dishes.length ? dishes.map(d => `
       <li class="card" data-i="${D.dishes.indexOf(d)}">
         <div class="card-main">
           <div class="ko">${esc(d.ko)}</div>
@@ -438,7 +595,6 @@
 
   // ---------- 환율 ----------
   const cny = $("#cny"), krw = $("#krw"), rate = $("#rate");
-  const fmt = n => Math.round(n).toLocaleString("ko-KR");
   rate.value = state.rate;
 
   function renderQuick() {
@@ -458,39 +614,174 @@
     store.set("rate", r);
     if (cny.value !== "") krw.value = Math.round(cny.value * r);
     renderQuick();
+    renderExpenses();
   });
 
-  // ---------- 체크리스트 ----------
-  function renderChecks() {
-    const cats = [...new Set(D.checklist.map(c => c.cat))];
-    $("#check-list").innerHTML = cats.map(cat => `
-      <div class="check-group">
-        <h3>${esc(cat)}</h3>
-        ${D.checklist.filter(c => c.cat === cat).map(c => `
-          <label><input type="checkbox" data-key="${esc(c.text)}" ${state.checks[c.text] ? "checked" : ""}><span>${esc(c.text)}</span></label>
-        `).join("")}
-      </div>`).join("");
-    const done = D.checklist.filter(c => state.checks[c.text]).length;
-    $("#check-progress").textContent = `준비 ${done} / ${D.checklist.length}` + (done === D.checklist.length ? " 🎉 준비 끝!" : "");
+  // ---------- 지출 + 정산 ----------
+  // split: half = 둘이 반반 / self = 낸 사람 혼자 쓴 것 / other = 상대 것을 대신 냄
+  const SPLIT_LABEL = { half: "반반", self: "개인", other: "대신 냄" };
+  const otherOf = who => (who === "a" ? "b" : "a");
+  const nameOf = who => state.names[who] || (who === "a" ? "나" : "친구");
+
+  // 각자 쓴 몫
+  function shareOf(x, who) {
+    if (x.split === "half") return x.cny / 2;
+    if (x.split === "self") return x.payer === who ? x.cny : 0;
+    return x.payer === who ? 0 : x.cny; // other
   }
-  $("#check-list").addEventListener("change", e => {
-    const key = e.target.dataset.key;
-    if (!key) return;
-    state.checks[key] = e.target.checked;
-    store.set("checks", state.checks);
-    renderChecks();
+
+  function settlement() {
+    const paid = { a: 0, b: 0 }, used = { a: 0, b: 0 };
+    for (const x of state.expenses) {
+      paid[x.payer] += x.cny;
+      used.a += shareOf(x, "a");
+      used.b += shareOf(x, "b");
+    }
+    const bal = paid.a - used.a; // +면 a가 더 냄 → b가 a에게 줘야 함
+    return { paid, used, total: paid.a + paid.b, bal };
+  }
+
+  const expForm = $("#exp-form");
+
+  function fillExpOptions(sel = {}) {
+    const today = localISO();
+    const defDay = sel.day || (todayInTrip() ? today : TRIP_DAYS[0]);
+    expForm.elements.day.innerHTML = TRIP_DAYS.map((d, i) =>
+      `<option value="${d}" ${d === defDay ? "selected" : ""}>${i + 1}일차 ${dayLabel(d)}</option>`).join("");
+    expForm.elements.payer.innerHTML = ["a", "b"].map(w =>
+      `<option value="${w}" ${w === (sel.payer || "a") ? "selected" : ""}>${esc(nameOf(w))}</option>`).join("");
+    expForm.elements.split.innerHTML = Object.entries({
+      half: "둘이 반반", self: "낸 사람 개인 지출", other: "상대 것을 대신 냄"
+    }).map(([v, l]) => `<option value="${v}" ${v === (sel.split || "half") ? "selected" : ""}>${l}</option>`).join("");
+  }
+
+  function openExpForm(x = null) {
+    state.editingExpId = x?.id || null;
+    fillExpOptions(x || {});
+    expForm.elements.cny.value = x ? x.cny : (cny.value || "");
+    expForm.elements.what.value = x ? x.item : "";
+    $("#exp-submit").textContent = x ? "수정 저장" : "추가";
+    expForm.hidden = false;
+    $("#exp-add-btn").hidden = true;
+    updateExpPreview();
+    setTimeout(() => {
+      expForm.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (!expForm.elements.cny.value) expForm.elements.cny.focus();
+    }, 50);
+  }
+  function closeExpForm() {
+    state.editingExpId = null;
+    expForm.reset();
+    expForm.hidden = true;
+    $("#exp-add-btn").hidden = false;
+  }
+  function updateExpPreview() {
+    const v = parseFloat(expForm.elements.cny.value);
+    $("#exp-krw").textContent = v > 0 ? `≈ ${fmt(v * state.rate)}원` : "";
+  }
+
+  $("#exp-add-btn").addEventListener("click", () => openExpForm());
+  $("#exp-cancel").addEventListener("click", closeExpForm);
+  expForm.elements.cny.addEventListener("input", updateExpPreview);
+
+  expForm.addEventListener("submit", e => {
+    e.preventDefault();
+    const f = new FormData(expForm);
+    const amount = parseFloat(f.get("cny"));
+    if (!(amount > 0)) return toast("금액을 입력해 주세요");
+    const data = {
+      day: f.get("day"), cny: Math.round(amount * 100) / 100, item: f.get("what").trim() || "지출",
+      payer: f.get("payer"), split: f.get("split")
+    };
+    if (state.editingExpId) {
+      state.expenses = state.expenses.map(x => (x.id === state.editingExpId ? { ...x, ...data } : x));
+      toast("수정했어요");
+    } else {
+      state.expenses = [...state.expenses, { id: uid(), ...data }];
+      toast(`¥${fmtCny(data.cny)} 추가했어요`);
+    }
+    store.set("expenses", state.expenses);
+    closeExpForm();
+    renderExpenses();
+  });
+
+  function renderExpenses() {
+    const { paid, used, total, bal } = settlement();
+    const A = esc(nameOf("a")), B = esc(nameOf("b"));
+    let settle;
+    if (Math.abs(bal) < 0.05) settle = "정산할 금액이 없어요 👍";
+    else {
+      const [from, to] = bal > 0 ? [B, A] : [A, B];
+      const amt = Math.abs(bal);
+      settle = `<b>${from}</b> → <b>${to}</b> <b class="amt">¥${fmtCny(amt)}</b> <span>(${fmt(amt * state.rate)}원)</span>`;
+    }
+    $("#exp-summary").innerHTML = state.expenses.length ? `
+      <div class="sum-total"><small>총 지출</small><b>¥${fmtCny(total)}</b><span>${fmt(total * state.rate)}원</span></div>
+      <div class="sum-grid">
+        <div><small>${A} 낸 돈</small><b>¥${fmtCny(paid.a)}</b><span>쓴 몫 ¥${fmtCny(used.a)}</span></div>
+        <div><small>${B} 낸 돈</small><b>¥${fmtCny(paid.b)}</b><span>쓴 몫 ¥${fmtCny(used.b)}</span></div>
+      </div>
+      <div class="sum-settle"><small>정산</small>${settle}</div>` : "";
+    $("#exp-summary").hidden = !state.expenses.length;
+
+    // 날짜별 목록 (최신 날짜 먼저)
+    const days = [...TRIP_DAYS].reverse().filter(d => state.expenses.some(x => x.day === d));
+    $("#exp-list").innerHTML = days.length ? days.map(d => {
+      const items = state.expenses.filter(x => x.day === d);
+      const sum = items.reduce((s, x) => s + x.cny, 0);
+      return `
+        <div class="exp-day">
+          <div class="exp-day-head"><b>${dayNo(d)}일차 · ${dayLabel(d)}</b><span>¥${fmtCny(sum)} · ${fmt(sum * state.rate)}원</span></div>
+          ${items.map(x => `
+            <div class="exp-row" data-id="${x.id}">
+              <div class="exp-main" data-act="edit">
+                <div class="exp-item">${esc(x.item)}</div>
+                <div class="exp-meta">${esc(nameOf(x.payer))} 냄 · ${SPLIT_LABEL[x.split]}</div>
+              </div>
+              <div class="exp-amt" data-act="edit"><b>¥${fmtCny(x.cny)}</b><span>${fmt(x.cny * state.rate)}원</span></div>
+              <button class="icon-btn" data-act="del" aria-label="삭제">🗑</button>
+            </div>`).join("")}
+        </div>`;
+    }).join("") : `<p class="empty">아직 지출이 없어요.<br>위 계산기에 금액을 넣고 [＋ 지출 추가]를 누르면 바로 기록돼요.</p>`;
+
+    $("#name-a").value = state.names.a;
+    $("#name-b").value = state.names.b;
+  }
+
+  $("#exp-list").addEventListener("click", e => {
+    const row = e.target.closest("[data-id]");
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (!row || !act) return;
+    const x = state.expenses.find(y => y.id === row.dataset.id);
+    if (act === "edit") openExpForm(x);
+    if (act === "del" && confirm(`"${x.item}" ¥${fmtCny(x.cny)}을(를) 삭제할까요?`)) {
+      state.expenses = state.expenses.filter(y => y.id !== x.id);
+      store.set("expenses", state.expenses);
+      if (state.editingExpId === x.id) closeExpForm();
+      renderExpenses();
+    }
+  });
+
+  ["a", "b"].forEach(w => {
+    $("#name-" + w).addEventListener("change", e => {
+      state.names[w] = e.target.value.trim() || (w === "a" ? "나" : "친구");
+      store.set("names", state.names);
+      renderExpenses();
+      if (!expForm.hidden) fillExpOptions({
+        day: expForm.elements.day.value, payer: expForm.elements.payer.value, split: expForm.elements.split.value
+      });
+    });
   });
 
   // ---------- 시작 ----------
-  const today = localISO();
-  state.day = TRIP_DAYS.includes(today) ? today : "all";
+  state.day = todayInTrip() ? localISO() : "all";
 
   renderDday();
   renderPhrases();
   renderPlaces();
   renderMenu();
   renderQuick();
-  renderChecks();
+  renderExpenses();
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
