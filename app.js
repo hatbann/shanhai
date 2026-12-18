@@ -22,6 +22,7 @@
     myPhrases: store.get("myPhrases", []),
     places: store.get("places", []),
     expenses: store.get("expenses", []),
+    shopping: store.get("shopping", []),
     names: store.get("names", { a: "나", b: "친구" }),
     rate: store.get("rate", 200),
     phraseCat: "기본",
@@ -343,6 +344,7 @@
           <div class="ko">
             ${badge ? `<span class="badge ${badge.cls}">${badge.text}</span>` : ""}
             ${showDay && p.day ? `<span class="tag">${dayLabel(p.day)}</span>` : ""}
+            ${p.hotel ? `<span class="tag">🏨 숙소</span>` : ""}
             ${p.time ? `<span class="time">${esc(p.time)}</span>` : ""}${esc(p.ko)}
           </div>
           <div class="zh">${esc(p.zh)}</div>
@@ -398,7 +400,35 @@
 
     $("#suggest-list").innerHTML = D.suggestedPlaces.map((s, i) => `
       <li><span>${esc(s.ko)} · ${esc(s.zh)}</span><button data-i="${i}">추가</button></li>`).join("");
+
+    renderHotel();
   }
+
+  // ---------- 호텔로 돌아가기 ----------
+  const hotelPlace = () => state.places.find(p => p.hotel);
+
+  function renderHotel() {
+    const h = hotelPlace();
+    $("#hotel-sub").textContent = h ? `${h.ko} · ${h.zh}` : "숙소를 등록해 주세요";
+    $("#hotel-btn").classList.toggle("empty-hotel", !h);
+  }
+
+  $("#hotel-btn").addEventListener("click", () => {
+    const h = hotelPlace();
+    if (h) {
+      return openShow({ zh: h.zh, sub: h.addr, py: "请带我去这个酒店", ko: `이 호텔로 가 주세요 · ${h.ko}`, place: h });
+    }
+    // 숙소가 없으면 일정 추가 화면으로 안내
+    goTab("places");
+    resetPlaceForm();
+    placeForm.elements.hotel.checked = true;
+    $("#place-form-wrap").open = true;
+    setTimeout(() => {
+      $("#place-form-wrap").scrollIntoView({ behavior: "smooth", block: "start" });
+      placeForm.elements.ko.focus();
+    }, 50);
+    toast("숙소 이름과 중국어 이름을 저장해 주세요");
+  });
 
   function savePlaces() {
     store.set("places", state.places);
@@ -458,6 +488,7 @@
     const f = placeForm.elements;
     f.ko.value = p.ko; f.zh.value = p.zh; f.addr.value = p.addr || "";
     f.amap.value = p.amap || ""; f.memo.value = p.memo || ""; f.time.value = p.time || "";
+    f.hotel.checked = !!p.hotel;
     $("#place-day").innerHTML = DAY_OPTIONS.filter(o => o.v !== "all").map(o =>
       `<option value="${o.v}" ${o.v === (p.day || "") ? "selected" : ""}>${o.label}</option>`).join("");
     $("#place-form-wrap").open = true;
@@ -476,8 +507,11 @@
     if (amap === null) return toast("고덕 링크(amap.com)를 찾지 못했어요. 칸을 비우거나 다시 붙여넣으세요");
     const data = {
       ko: f.get("ko").trim(), zh: f.get("zh").trim(), addr: f.get("addr").trim(),
-      amap, memo: f.get("memo").trim(), day: f.get("day"), time: f.get("time") || ""
+      amap, memo: f.get("memo").trim(), day: f.get("day"), time: f.get("time") || "",
+      hotel: f.get("hotel") === "on"
     };
+    // 숙소는 하나만 (새로 체크하면 기존 숙소 표시는 해제)
+    if (data.hotel) state.places = state.places.map(p => ({ ...p, hotel: false }));
     if (state.editingPlaceId) {
       state.places = state.places.map(p => (p.id === state.editingPlaceId ? { ...p, ...data } : p));
       toast("수정했어요");
@@ -506,11 +540,12 @@
     if (!document.hidden) { renderDday(); renderPlaces(); }
   });
 
-  // ---------- 공유 (일정·문장·지출) ----------
+  // ---------- 공유 (일정·문장·지출·쇼핑) ----------
   const SHARE_PREFIX = "SHANGHAI-POCKET:";
   $("#export-btn").addEventListener("click", async () => {
     const payload = SHARE_PREFIX + JSON.stringify({
-      v: 2, places: state.places, myPhrases: state.myPhrases, expenses: state.expenses, names: state.names
+      v: 3, places: state.places, myPhrases: state.myPhrases, expenses: state.expenses,
+      shopping: state.shopping, names: state.names
     });
     try {
       await navigator.clipboard.writeText(payload);
@@ -533,13 +568,18 @@
     // 일정: 같은 날 같은 장소는 건너뜀
     const key = p => `${p.zh}|${p.day || ""}`;
     const have = new Set(state.places.map(key));
+    let hasHotel = !!hotelPlace(); // 숙소는 하나만: 내 폰에 없을 때만 친구 숙소 표시를 가져옴
     const newPlaces = (data.places || [])
       .filter(p => p && p.zh && !have.has(key(p)))
-      .map(p => ({
-        id: uid(), ko: String(p.ko || p.zh), zh: String(p.zh), addr: String(p.addr || ""),
-        memo: String(p.memo || ""), day: TRIP_DAYS.includes(p.day) ? p.day : "",
-        time: /^\d{2}:\d{2}$/.test(p.time || "") ? p.time : "", amap: parseAmapLink(p.amap) || ""
-      }));
+      .map(p => {
+        const hotel = !!p.hotel && !hasHotel;
+        if (hotel) hasHotel = true;
+        return {
+          id: uid(), ko: String(p.ko || p.zh), zh: String(p.zh), addr: String(p.addr || ""),
+          memo: String(p.memo || ""), day: TRIP_DAYS.includes(p.day) ? p.day : "",
+          time: /^\d{2}:\d{2}$/.test(p.time || "") ? p.time : "", amap: parseAmapLink(p.amap) || "", hotel
+        };
+      });
     // 문장
     const havePh = new Set(state.myPhrases.map(p => p.zh));
     const newPhrases = (data.myPhrases || [])
@@ -559,14 +599,29 @@
     state.places = [...state.places, ...newPlaces];
     state.myPhrases = [...state.myPhrases, ...newPhrases];
     state.expenses = [...state.expenses, ...newExp];
+
+    // 쇼핑: id로 중복 제거. 연결된 지출이 없으면 연결만 끊음
+    const haveShop = new Set(state.shopping.map(s => s.id));
+    const expIds = new Set(state.expenses.map(x => x.id));
+    const newShop = (data.shopping || [])
+      .filter(s => s && s.id && s.what && !haveShop.has(s.id))
+      .map(s => ({
+        id: String(s.id), what: String(s.what), who: String(s.who || ""), zh: String(s.zh || ""),
+        bought: !!s.bought, price: Number(s.price) > 0 ? Number(s.price) : 0,
+        expId: expIds.has(s.expId) ? String(s.expId) : ""
+      }));
+    state.shopping = [...state.shopping, ...newShop];
+
     store.set("places", state.places);
     store.set("myPhrases", state.myPhrases);
     store.set("expenses", state.expenses);
+    store.set("shopping", state.shopping);
     $("#import-text").value = "";
     renderPlaces();
     renderPhrases();
     renderExpenses();
-    toast(`일정 ${newPlaces.length}개, 문장 ${newPhrases.length}개, 지출 ${newExp.length}개를 가져왔어요`);
+    renderShop();
+    toast(`일정 ${newPlaces.length}, 문장 ${newPhrases.length}, 지출 ${newExp.length}, 쇼핑 ${newShop.length}개를 가져왔어요`);
   });
 
   // ---------- 메뉴 ----------
@@ -615,6 +670,7 @@
     if (cny.value !== "") krw.value = Math.round(cny.value * r);
     renderQuick();
     renderExpenses();
+    renderShop();
   });
 
   // ---------- 지출 + 정산 ----------
@@ -757,6 +813,10 @@
     if (act === "del" && confirm(`"${x.item}" ¥${fmtCny(x.cny)}을(를) 삭제할까요?`)) {
       state.expenses = state.expenses.filter(y => y.id !== x.id);
       store.set("expenses", state.expenses);
+      // 쇼핑 항목과 연결돼 있으면 연결만 끊음 (가격은 남김)
+      state.shopping = state.shopping.map(s => (s.expId === x.id ? { ...s, expId: "", price: x.cny } : s));
+      store.set("shopping", state.shopping);
+      renderShop();
       if (state.editingExpId === x.id) closeExpForm();
       renderExpenses();
     }
@@ -773,6 +833,104 @@
     });
   });
 
+  // ---------- 쇼핑·선물 리스트 ----------
+  const shopForm = $("#shop-form");
+  const expOf = s => s.expId && state.expenses.find(x => x.id === s.expId);
+  // 연결된 지출이 있으면 그 금액(지출에서 수정했을 수 있음), 없으면 적어 둔 가격
+  const priceOf = s => (expOf(s) ? expOf(s).cny : s.price || 0);
+
+  function saveShop() {
+    store.set("shopping", state.shopping);
+    renderShop();
+  }
+
+  function shopRow(s) {
+    const price = priceOf(s);
+    return `
+      <div class="shop-row ${s.bought ? "bought" : ""}" data-id="${s.id}">
+        <button class="shop-check" data-act="toggle" aria-label="${s.bought ? "안 샀어요로 바꾸기" : "샀어요"}">${s.bought ? "✓" : ""}</button>
+        <div class="shop-main" data-act="show">
+          <div class="shop-what">${s.who ? `<span class="tag">${esc(s.who)}</span>` : ""}${esc(s.what)}</div>
+          ${s.zh ? `<div class="shop-zh">${esc(s.zh)}</div>` : ""}
+        </div>
+        ${price ? `<div class="shop-price"><b>¥${fmtCny(price)}</b><span>${expOf(s) ? "지출 기록됨" : fmt(price * state.rate) + "원"}</span></div>` : ""}
+        <button class="icon-btn" data-act="del" aria-label="삭제">🗑</button>
+      </div>`;
+  }
+
+  function renderShop() {
+    const todo = state.shopping.filter(s => !s.bought);
+    const done = state.shopping.filter(s => s.bought);
+    const spent = done.reduce((sum, s) => sum + priceOf(s), 0);
+    $("#shop-summary").textContent = state.shopping.length
+      ? `살 것 ${todo.length} · 산 것 ${done.length}${spent ? ` · ¥${fmtCny(spent)} (${fmt(spent * state.rate)}원)` : ""}`
+      : "";
+    $("#shop-list").innerHTML = state.shopping.length ? `
+      ${todo.length ? `<div class="shop-group"><h3>살 것</h3>${todo.map(shopRow).join("")}</div>` : ""}
+      ${done.length ? `<div class="shop-group"><h3>산 것</h3>${done.map(shopRow).join("")}</div>` : ""}`
+      : `<p class="empty">사고 싶은 것, 부탁받은 선물을 적어 두세요.<br>사고 나서 ○를 누르면 가격을 지출에 바로 기록할 수 있어요.</p>`;
+  }
+
+  shopForm.addEventListener("submit", e => {
+    e.preventDefault();
+    const f = new FormData(shopForm);
+    const what = f.get("what").trim();
+    if (!what) return;
+    state.shopping = [...state.shopping, {
+      id: uid(), what, who: f.get("who").trim(), zh: f.get("zh").trim(), bought: false, price: 0, expId: ""
+    }];
+    // 누구 거인지는 이어서 같은 사람 걸 적는 경우가 많아서 남겨 둠
+    const who = shopForm.elements.who.value;
+    shopForm.reset();
+    shopForm.elements.who.value = who;
+    shopForm.elements.what.focus();
+    saveShop();
+  });
+
+  $("#shop-list").addEventListener("click", e => {
+    const row = e.target.closest("[data-id]");
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (!row || !act) return;
+    const s = state.shopping.find(x => x.id === row.dataset.id);
+
+    if (act === "toggle" && !s.bought) {
+      const input = prompt(`"${s.what}" 얼마에 샀어요? (위안)\n적으면 지출(${nameOf("a")} 개인 지출)에 기록돼요. 비워 두면 체크만 해요.`, s.price || "");
+      if (input === null) return;
+      const price = parseFloat(input);
+      s.bought = true;
+      if (price > 0) {
+        const exp = {
+          id: uid(), day: todayInTrip() ? localISO() : TRIP_DAYS[0], cny: Math.round(price * 100) / 100,
+          item: `🛍 ${s.what}${s.who ? ` (${s.who})` : ""}`, payer: "a", split: "self"
+        };
+        state.expenses = [...state.expenses, exp];
+        store.set("expenses", state.expenses);
+        s.price = exp.cny;
+        s.expId = exp.id;
+        renderExpenses();
+        toast(`¥${fmtCny(exp.cny)} 지출에 기록했어요`);
+      }
+      saveShop();
+    } else if (act === "toggle") {
+      s.bought = false;
+      if (expOf(s) && confirm("지출 기록도 같이 지울까요?")) {
+        state.expenses = state.expenses.filter(x => x.id !== s.expId);
+        store.set("expenses", state.expenses);
+        s.expId = "";
+        renderExpenses();
+      }
+      saveShop();
+    }
+    if (act === "show") {
+      if (s.zh) openShow({ zh: s.zh, sub: "有这个吗？", ko: `이거 있어요? · ${s.what}` });
+      else toast("중국어 이름을 적어 두면 매장에서 크게 보여줄 수 있어요");
+    }
+    if (act === "del" && confirm(`"${s.what}"을(를) 리스트에서 지울까요?${expOf(s) ? "\n(지출 기록은 그대로 남아요)" : ""}`)) {
+      state.shopping = state.shopping.filter(x => x.id !== s.id);
+      saveShop();
+    }
+  });
+
   // ---------- 시작 ----------
   state.day = todayInTrip() ? localISO() : "all";
 
@@ -782,6 +940,7 @@
   renderMenu();
   renderQuick();
   renderExpenses();
+  renderShop();
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));

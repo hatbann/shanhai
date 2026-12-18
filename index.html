@@ -22,6 +22,10 @@
   <main>
     <!-- 문장 -->
     <section id="tab-phrases" class="tab active">
+      <button type="button" id="hotel-btn" class="hotel-btn">
+        <span class="hotel-icon">🏨</span>
+        <span class="hotel-text"><b>호텔로 돌아가기</b><small id="hotel-sub">숙소를 등록해 주세요</small></span>
+      </button>
       <div class="chips" id="phrase-cats"></div>
       <ul class="cards" id="phrase-list"></ul>
       <details class="custom">
@@ -52,6 +56,7 @@
           <input name="addr" placeholder="중국어 주소 (선택)">
           <input name="amap" placeholder="고덕 공유 링크 (선택: 체인점처럼 지점이 여러 개일 때)">
           <input name="memo" placeholder="메모 (선택: 예약번호, 영업시간 등)">
+          <label class="check"><input type="checkbox" name="hotel"> 🏨 우리 숙소예요 (문장 탭 "호텔로 돌아가기"에 사용)</label>
           <button type="submit" id="place-submit">저장</button>
           <button type="button" id="place-cancel" class="secondary" hidden>수정 취소</button>
         </form>
@@ -63,7 +68,7 @@
       <details class="custom">
         <summary>친구와 공유 (내보내기 / 가져오기)</summary>
         <div class="form">
-          <p class="hint">일정·내 문장·지출을 한 번에 보내요.</p>
+          <p class="hint">일정·내 문장·지출·쇼핑 리스트를 한 번에 보내요.</p>
           <button type="button" id="export-btn">내 데이터 복사하기</button>
           <textarea id="import-text" rows="3" placeholder="친구가 보낸 텍스트 붙여넣기"></textarea>
           <button type="button" id="import-btn">가져오기 (기존 데이터에 합치기)</button>
@@ -78,6 +83,20 @@
       <ul class="cards" id="dish-list"></ul>
       <h2>메뉴판 핵심 글자</h2>
       <div class="kw-grid" id="kw-grid"></div>
+    </section>
+
+    <!-- 쇼핑 -->
+    <section id="tab-shop" class="tab">
+      <p class="shop-summary" id="shop-summary"></p>
+      <form id="shop-form" class="form shop-form">
+        <div class="row">
+          <input name="what" placeholder="살 것 (예: 화이트래빗 사탕)" required>
+          <input name="who" placeholder="누구 거? (선택)" class="who">
+        </div>
+        <input name="zh" placeholder="중국어 이름 (선택: 매장에서 보여주기용, 예: 大白兔奶糖)">
+        <button type="submit">＋ 추가</button>
+      </form>
+      <div id="shop-list"></div>
     </section>
 
     <!-- 환율 · 지출 -->
@@ -137,6 +156,7 @@
     <button data-tab="phrases" class="active"><span>🪧</span>문장</button>
     <button data-tab="places"><span>🗓</span>일정</button>
     <button data-tab="menu"><span>🍜</span>메뉴</button>
+    <button data-tab="shop"><span>🛍</span>쇼핑</button>
     <button data-tab="money"><span>💰</span>환율·지출</button>
   </nav>
 
