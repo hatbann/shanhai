@@ -95,6 +95,40 @@
   // 장소에 고덕 링크가 있으면 그걸, 없으면 이름 검색
   const placeAmapUrl = p => p.amap || amapUrl(p.zh);
 
+  // 고덕 앱 직접 호출 (웹페이지를 거치면 폰 브라우저가 앱 실행을 막는 경우가 많음)
+  const UA = navigator.userAgent;
+  const isIOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(UA);
+
+  function amapAppUrl(q) {
+    const name = encodeURIComponent(q);
+    if (isIOS) return `iosamap://poi?sourceApplication=shanghaipocket&name=${name}&dev=0`;
+    if (isAndroid) return `androidamap://poi?sourceApplication=shanghaipocket&keywords=${name}&dev=0`;
+    return null;
+  }
+
+  function openAmap(place) {
+    const web = placeAmapUrl(place);
+    // 저장한 공유 링크는 그대로 열기 (설치돼 있으면 OS가 앱으로 넘겨줌)
+    const app = place.amap ? null : amapAppUrl(place.zh);
+    if (!app) return void window.open(web, "_blank", "noopener");
+
+    // 앱이 열리면 페이지가 숨겨짐 → 웹으로 넘어가지 않음
+    let opened = false;
+    const onHide = () => { if (document.hidden) opened = true; };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onHide);
+    setTimeout(() => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onHide);
+      if (!opened && !document.hidden) {
+        toast("고덕 앱이 없어서 웹으로 열어요");
+        location.href = web;
+      }
+    }, 1500);
+    location.href = app;
+  }
+
   async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
@@ -141,6 +175,12 @@
     history.pushState({ show: true }, "");
   }
   $("#show-copy").addEventListener("click", () => copyText(copyValue));
+  $("#show-map-amap").addEventListener("click", e => {
+    const p = state.places.find(x => x.id === showPlaceId);
+    if (!p) return;
+    e.preventDefault();
+    openAmap(p);
+  });
 
   $("#show-set-amap").addEventListener("click", () => {
     const p = state.places.find(x => x.id === showPlaceId);
@@ -273,7 +313,7 @@
           ${p.addr ? `<div class="py">${esc(p.addr)}</div>` : ""}
           ${p.memo ? `<div class="memo">📝 ${esc(p.memo)}</div>` : ""}
         </div>
-        <a class="amap-btn" href="${esc(placeAmapUrl(p))}" target="_blank" rel="noopener"><span>🗺</span>고덕${p.amap ? "🔗" : ""}</a>
+        <a class="amap-btn" data-act="amap" href="${esc(placeAmapUrl(p))}" target="_blank" rel="noopener"><span>🗺</span>고덕${p.amap ? "🔗" : ""}</a>
         <button class="icon-btn" data-act="del" aria-label="삭제">🗑</button>
       </li>`).join("")
       : `<li class="empty">아직 장소가 없어요.<br>숙소부터 중국어 이름으로 저장해 두세요.</li>`;
@@ -300,6 +340,10 @@
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (!li || !act) return;
     const p = state.places.find(x => x.id === li.dataset.id);
+    if (act === "amap") {
+      e.preventDefault();
+      openAmap(p);
+    }
     if (act === "show") {
       openShow({ zh: p.zh, sub: p.addr, py: "请带我去这里", ko: `여기로 가 주세요 · ${p.ko}`, place: p });
     }
