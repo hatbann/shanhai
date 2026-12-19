@@ -79,6 +79,12 @@ h2 { font-size: 15px; color: var(--muted); margin: 20px 0 8px; }
   width: 36px; height: 36px; border-radius: 50%; color: var(--muted);
 }
 .icon-btn.on { color: #f5a623; }
+.order-btns { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.ord-btn {
+  border: none; background: var(--red-soft); color: var(--red);
+  width: 36px; height: 26px; border-radius: 8px; font-size: 12px;
+}
+.ord-btn:disabled { opacity: .25; }
 .empty { color: var(--muted); text-align: center; padding: 28px 0; font-size: 14px; }
 
 /* 폼 */
