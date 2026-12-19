@@ -79,12 +79,18 @@ h2 { font-size: 15px; color: var(--muted); margin: 20px 0 8px; }
   width: 36px; height: 36px; border-radius: 50%; color: var(--muted);
 }
 .icon-btn.on { color: #f5a623; }
-.order-btns { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.ord-btn {
-  border: none; background: var(--red-soft); color: var(--red);
-  width: 36px; height: 26px; border-radius: 8px; font-size: 12px;
+.drag-handle {
+  flex: none; align-self: stretch; display: flex; align-items: center;
+  margin: -14px -6px -14px -10px; padding: 0 6px 0 10px;
+  font-size: 22px; color: #c4c4c4; touch-action: none; cursor: grab;
+  user-select: none; -webkit-user-select: none;
 }
-.ord-btn:disabled { opacity: .25; }
+#place-list li[data-id] { transition: transform .18s ease; }
+#place-list li.dragging {
+  transition: none; position: relative; z-index: 5;
+  box-shadow: 0 8px 24px rgba(0,0,0,.18); cursor: grabbing;
+}
+#place-list.is-dragging { user-select: none; -webkit-user-select: none; }
 .empty { color: var(--muted); text-align: center; padding: 28px 0; font-size: 14px; }
 
 /* 폼 */

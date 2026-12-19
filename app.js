@@ -337,9 +337,10 @@
     return { cur: past[past.length - 1], next: timed.find(p => p.time > now) };
   }
 
-  function placeCard(p, { showDay, badge, first, last }) {
+  function placeCard(p, { showDay, badge }) {
     return `
-      <li class="card ${badge ? "is-" + badge.cls : ""}" data-id="${p.id}">
+      <li class="card ${badge ? "is-" + badge.cls : ""}" data-id="${p.id}" data-day="${p.day || ""}">
+        <span class="drag-handle" aria-label="길게 끌어서 순서 바꾸기">⠿</span>
         <div class="card-main" data-act="show">
           <div class="ko">
             ${badge ? `<span class="badge ${badge.cls}">${badge.text}</span>` : ""}
@@ -352,11 +353,7 @@
           ${p.memo ? `<div class="memo">📝 ${esc(p.memo)}</div>` : ""}
         </div>
         <a class="amap-btn" data-act="amap" href="${esc(placeAmapUrl(p))}" target="_blank" rel="noopener"><span>🗺</span>고덕${p.amap ? "🔗" : ""}</a>
-        <div class="order-btns">
-          <button class="ord-btn" data-act="up" aria-label="위로" ${first ? "disabled" : ""}>▲</button>
-          <button class="icon-btn" data-act="del" aria-label="삭제">🗑</button>
-          <button class="ord-btn" data-act="down" aria-label="아래로" ${last ? "disabled" : ""}>▼</button>
-        </div>
+        <button class="icon-btn" data-act="del" aria-label="삭제">🗑</button>
       </li>`;
   }
 
@@ -383,13 +380,6 @@
     const badgeFor = p =>
       p === cur ? { cls: "now", text: "지금" } : p === next ? { cls: "next", text: "다음" } : null;
 
-    // 같은 날 안에서 맨 위/맨 아래인지 (순서 버튼 비활성화용)
-    const pos = p => {
-      const same = sortPlaces(state.places.filter(x => (x.day || "") === (p.day || "")));
-      const i = same.indexOf(p);
-      return { first: i === 0, last: i === same.length - 1 };
-    };
-
     let html = "";
     if (state.day === "all") {
       // 날짜별 묶어서 보여주기
@@ -400,11 +390,11 @@
           html += `<li class="day-head">${d ? `${dayNo(d)}일차 · ${dayLabel(d)}` : "날짜 미정"}</li>`;
           lastDay = d;
         }
-        html += placeCard(p, { showDay: false, badge: badgeFor(p), ...pos(p) });
+        html += placeCard(p, { showDay: false, badge: badgeFor(p) });
       }
     } else {
       const list = sortPlaces(state.places.filter(p => (p.day || "") === state.day));
-      html = list.map((p, i) => placeCard(p, { showDay: false, badge: badgeFor(p), first: i === 0, last: i === list.length - 1 })).join("");
+      html = list.map(p => placeCard(p, { showDay: false, badge: badgeFor(p) })).join("");
     }
     $("#place-list").innerHTML = html ||
       `<li class="empty">아직 일정이 없어요.<br>숙소부터 중국어 이름으로 저장해 두세요.</li>`;
@@ -473,7 +463,6 @@
       openAmap(p);
     }
     if (act === "show") openPlace(p);
-    if (act === "up" || act === "down") movePlace(p, act === "up" ? -1 : 1);
     if (act === "del" && confirm(`"${p.ko}"을(를) 삭제할까요?`)) {
       state.places = state.places.filter(x => x.id !== p.id);
       if (state.editingPlaceId === p.id) resetPlaceForm();
@@ -481,18 +470,92 @@
     }
   });
 
-  // 같은 날 안에서 한 칸 위/아래로 옮기기.
-  // 목록은 시간순이라, 옆 일정과 시간도 맞바꿔야 실제로 순서가 바뀜.
-  function movePlace(p, dir) {
-    const same = sortPlaces(state.places.filter(x => (x.day || "") === (p.day || "")));
-    const q = same[same.indexOf(p) + dir];
-    if (!q) return;
-    [p.time, q.time] = [q.time, p.time];
-    const a = state.places.indexOf(p), b = state.places.indexOf(q);
-    [state.places[a], state.places[b]] = [state.places[b], state.places[a]];
+  // 같은 날 일정을 ids 순서로 바꾸기.
+  // 목록은 시간순이라, 그날 시간들을 새 순서대로 다시 나눠 줘야 실제로 순서가 바뀜.
+  function reorderDay(ids) {
+    const items = ids.map(id => state.places.find(x => x.id === id));
+    const times = sortPlaces(items).map(p => p.time || "");
+    let changed = false;
+    items.forEach((p, k) => {
+      if ((p.time || "") !== times[k]) changed = true;
+      if (times[k]) p.time = times[k]; else delete p.time;
+    });
+    const slots = items.map(p => state.places.indexOf(p)).sort((a, b) => a - b);
+    slots.forEach((at, k) => { state.places[at] = items[k]; });
     savePlaces();
-    if (p.time || q.time) toast("순서를 바꾸면서 시간도 서로 바꿨어요");
+    if (changed) toast("순서에 맞게 시간도 바꿨어요");
   }
+
+  // ⠿ 손잡이를 끌어서 같은 날 안에서 순서 바꾸기 (터치/마우스 공통)
+  const placeList = $("#place-list");
+  let drag = null;
+
+  placeList.addEventListener("pointerdown", e => {
+    const handle = e.target.closest(".drag-handle");
+    if (!handle) return;
+    const li = handle.closest("li[data-id]");
+    const sibs = [...placeList.querySelectorAll("li[data-id]")].filter(x => x.dataset.day === li.dataset.day);
+    if (sibs.length < 2) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    const rects = sibs.map(x => x.getBoundingClientRect());
+    const from = sibs.indexOf(li);
+    drag = {
+      li, sibs, from, to: from,
+      mids: rects.map(r => r.top + scrollY + r.height / 2),
+      slot: rects[from].height + 8,
+      startY: e.clientY + scrollY, y: e.clientY, raf: 0
+    };
+    li.classList.add("dragging");
+    placeList.classList.add("is-dragging");
+    navigator.vibrate?.(10);
+    const tick = () => {
+      if (!drag) return;
+      const edge = 90;
+      if (drag.y < edge) scrollBy(0, -8);
+      else if (drag.y > innerHeight - edge - 70) scrollBy(0, 8);
+      layoutDrag();
+      drag.raf = requestAnimationFrame(tick);
+    };
+    drag.raf = requestAnimationFrame(tick);
+  });
+
+  function layoutDrag() {
+    const { li, sibs, from, mids, slot, startY } = drag;
+    const dy = drag.y + scrollY - startY;
+    li.style.transform = `translateY(${dy}px)`;
+    const center = mids[from] + dy;
+    let to = from;
+    for (let i = from + 1; i < sibs.length; i++) if (center > mids[i]) to = i;
+    for (let i = from - 1; i >= 0; i--) if (center < mids[i]) to = i;
+    drag.to = to;
+    sibs.forEach((x, i) => {
+      if (x === li) return;
+      const shift = from < to && i > from && i <= to ? -slot : to < from && i >= to && i < from ? slot : 0;
+      x.style.transform = shift ? `translateY(${shift}px)` : "";
+    });
+  }
+
+  placeList.addEventListener("pointermove", e => {
+    if (!drag) return;
+    drag.y = e.clientY;
+    layoutDrag();
+  });
+
+  function endDrag() {
+    if (!drag) return;
+    const { sibs, from, to, raf } = drag;
+    cancelAnimationFrame(raf);
+    drag = null;
+    placeList.classList.remove("is-dragging");
+    sibs.forEach(x => { x.style.transform = ""; x.classList.remove("dragging"); });
+    if (to === from) return;
+    const ids = sibs.map(x => x.dataset.id);
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    reorderDay(ids);
+  }
+  placeList.addEventListener("pointerup", endDrag);
+  placeList.addEventListener("pointercancel", endDrag);
 
   // 장소 추가 / 수정 폼
   const placeForm = $("#place-form");
