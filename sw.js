@@ -1,5 +1,5 @@
 ﻿// 오프라인 캐시. 파일을 바꾸면 VERSION을 올려야 새 버전이 반영됨
-const VERSION = "v7";
+const VERSION = "v8";
 const CACHE = "shanghai-pocket-" + VERSION;
 const ASSETS = [
   "./",
