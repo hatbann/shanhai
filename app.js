@@ -315,23 +315,35 @@
     { v: "", label: "날짜 미정" }
   ];
 
-  // 날짜 순 → 시간 순 (시간 없는 건 그날 맨 뒤) → 추가한 순
+  // 보기 순서: 날짜 순 → 저장된 순서 (사용자가 끌어서 정한 순서). 시간은 순서와 무관.
+  const dayIdx = p => (p.day ? TRIP_DAYS.indexOf(p.day) : 99);
   function sortPlaces(list) {
-    const dayIdx = p => (p.day ? TRIP_DAYS.indexOf(p.day) : 99);
     return list
+      .map((p, i) => ({ p, i }))
+      .sort((x, y) => dayIdx(x.p) - dayIdx(y.p) || x.i - y.i)
+      .map(x => x.p);
+  }
+  // 시간 순 (지금/다음 계산용)
+  const byTime = list => [...list].sort((x, y) => x.time.localeCompare(y.time));
+
+  // 예전엔 시간순으로 보였으니, 처음 한 번은 그 순서를 저장 순서로 옮겨 둠
+  if (!store.get("placeOrderV2", false)) {
+    state.places = state.places
       .map((p, i) => ({ p, i }))
       .sort((x, y) =>
         dayIdx(x.p) - dayIdx(y.p) ||
         (x.p.time || "99:99").localeCompare(y.p.time || "99:99") ||
         x.i - y.i)
       .map(x => x.p);
+    store.set("places", state.places);
+    store.set("placeOrderV2", true);
   }
 
   // 여행 중이면 오늘 일정에서 지금/다음 찾기
   function nowNext() {
     const today = localISO();
     if (!todayInTrip()) return {};
-    const timed = sortPlaces(state.places.filter(p => p.day === today && p.time));
+    const timed = byTime(state.places.filter(p => p.day === today && p.time));
     const now = nowHHMM();
     const past = timed.filter(p => p.time <= now);
     return { cur: past[past.length - 1], next: timed.find(p => p.time > now) };
@@ -470,20 +482,12 @@
     }
   });
 
-  // 같은 날 일정을 ids 순서로 바꾸기.
-  // 목록은 시간순이라, 그날 시간들을 새 순서대로 다시 나눠 줘야 실제로 순서가 바뀜.
+  // 같은 날 일정을 ids 순서로 바꾸기 (보기 순서만, 시간은 그대로)
   function reorderDay(ids) {
     const items = ids.map(id => state.places.find(x => x.id === id));
-    const times = sortPlaces(items).map(p => p.time || "");
-    let changed = false;
-    items.forEach((p, k) => {
-      if ((p.time || "") !== times[k]) changed = true;
-      if (times[k]) p.time = times[k]; else delete p.time;
-    });
     const slots = items.map(p => state.places.indexOf(p)).sort((a, b) => a - b);
     slots.forEach((at, k) => { state.places[at] = items[k]; });
     savePlaces();
-    if (changed) toast("순서에 맞게 시간도 바꿨어요");
   }
 
   // ⠿ 손잡이를 끌어서 같은 날 안에서 순서 바꾸기 (터치/마우스 공통)
