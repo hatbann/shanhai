@@ -1,5 +1,5 @@
 ﻿// 오프라인 캐시. 파일을 바꾸면 VERSION을 올려야 새 버전이 반영됨
-const VERSION = "v8";
+const VERSION = "v9";
 const CACHE = "shanghai-pocket-" + VERSION;
 const ASSETS = [
   "./",
@@ -30,7 +30,8 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    // cache: "no-cache" → 브라우저 HTTP 캐시(GitHub Pages 최대 10분)를 건너뛰고 항상 서버에 확인
+    fetch(e.request.url, { cache: "no-cache" })
       .then(res => {
         const copy = res.clone();
         caches.open(CACHE).then(c => c.put(e.request, copy));
