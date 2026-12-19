@@ -337,7 +337,7 @@
     return { cur: past[past.length - 1], next: timed.find(p => p.time > now) };
   }
 
-  function placeCard(p, { showDay, badge }) {
+  function placeCard(p, { showDay, badge, first, last }) {
     return `
       <li class="card ${badge ? "is-" + badge.cls : ""}" data-id="${p.id}">
         <div class="card-main" data-act="show">
@@ -352,7 +352,11 @@
           ${p.memo ? `<div class="memo">📝 ${esc(p.memo)}</div>` : ""}
         </div>
         <a class="amap-btn" data-act="amap" href="${esc(placeAmapUrl(p))}" target="_blank" rel="noopener"><span>🗺</span>고덕${p.amap ? "🔗" : ""}</a>
-        <button class="icon-btn" data-act="del" aria-label="삭제">🗑</button>
+        <div class="order-btns">
+          <button class="ord-btn" data-act="up" aria-label="위로" ${first ? "disabled" : ""}>▲</button>
+          <button class="icon-btn" data-act="del" aria-label="삭제">🗑</button>
+          <button class="ord-btn" data-act="down" aria-label="아래로" ${last ? "disabled" : ""}>▼</button>
+        </div>
       </li>`;
   }
 
@@ -379,6 +383,13 @@
     const badgeFor = p =>
       p === cur ? { cls: "now", text: "지금" } : p === next ? { cls: "next", text: "다음" } : null;
 
+    // 같은 날 안에서 맨 위/맨 아래인지 (순서 버튼 비활성화용)
+    const pos = p => {
+      const same = sortPlaces(state.places.filter(x => (x.day || "") === (p.day || "")));
+      const i = same.indexOf(p);
+      return { first: i === 0, last: i === same.length - 1 };
+    };
+
     let html = "";
     if (state.day === "all") {
       // 날짜별 묶어서 보여주기
@@ -389,11 +400,11 @@
           html += `<li class="day-head">${d ? `${dayNo(d)}일차 · ${dayLabel(d)}` : "날짜 미정"}</li>`;
           lastDay = d;
         }
-        html += placeCard(p, { showDay: false, badge: badgeFor(p) });
+        html += placeCard(p, { showDay: false, badge: badgeFor(p), ...pos(p) });
       }
     } else {
       const list = sortPlaces(state.places.filter(p => (p.day || "") === state.day));
-      html = list.map(p => placeCard(p, { showDay: false, badge: badgeFor(p) })).join("");
+      html = list.map((p, i) => placeCard(p, { showDay: false, badge: badgeFor(p), first: i === 0, last: i === list.length - 1 })).join("");
     }
     $("#place-list").innerHTML = html ||
       `<li class="empty">아직 일정이 없어요.<br>숙소부터 중국어 이름으로 저장해 두세요.</li>`;
@@ -462,12 +473,26 @@
       openAmap(p);
     }
     if (act === "show") openPlace(p);
+    if (act === "up" || act === "down") movePlace(p, act === "up" ? -1 : 1);
     if (act === "del" && confirm(`"${p.ko}"을(를) 삭제할까요?`)) {
       state.places = state.places.filter(x => x.id !== p.id);
       if (state.editingPlaceId === p.id) resetPlaceForm();
       savePlaces();
     }
   });
+
+  // 같은 날 안에서 한 칸 위/아래로 옮기기.
+  // 목록은 시간순이라, 옆 일정과 시간도 맞바꿔야 실제로 순서가 바뀜.
+  function movePlace(p, dir) {
+    const same = sortPlaces(state.places.filter(x => (x.day || "") === (p.day || "")));
+    const q = same[same.indexOf(p) + dir];
+    if (!q) return;
+    [p.time, q.time] = [q.time, p.time];
+    const a = state.places.indexOf(p), b = state.places.indexOf(q);
+    [state.places[a], state.places[b]] = [state.places[b], state.places[a]];
+    savePlaces();
+    if (p.time || q.time) toast("순서를 바꾸면서 시간도 서로 바꿨어요");
+  }
 
   // 장소 추가 / 수정 폼
   const placeForm = $("#place-form");
