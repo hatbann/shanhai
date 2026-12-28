@@ -319,3 +319,34 @@ h2 { font-size: 15px; color: var(--muted); margin: 20px 0 8px; }
   background: rgba(0,0,0,.85); color: #fff; padding: 10px 16px; border-radius: 99px; font-size: 14px;
 }
 .toast[hidden] { display: none; }
+
+/* 가져오기: 날짜 충돌 고르기 */
+.merge {
+  position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.4);
+  display: flex; align-items: flex-end;
+}
+.merge[hidden] { display: none; }
+.merge-box {
+  background: var(--bg); width: 100%; max-height: 85vh; overflow-y: auto;
+  border-radius: 18px 18px 0 0;
+  padding: 18px 16px calc(env(safe-area-inset-bottom) + 16px);
+}
+.merge-box h3 { margin: 0 0 6px; font-size: 18px; }
+.merge-help { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+.merge-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.merge-list li { background: var(--card); border-radius: var(--radius); padding: 12px; }
+.merge-name { font-weight: 600; margin-bottom: 8px; }
+.merge-name small { font-weight: 400; color: var(--muted); margin-left: 4px; }
+.merge-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.merge-opts button {
+  border: 1px solid var(--line); background: #fff; border-radius: 10px;
+  padding: 8px 4px; font-size: 14px; font-weight: 600; color: var(--text);
+}
+.merge-opts button small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+.merge-opts button.active { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+.merge-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-top: 14px; }
+.merge-actions button {
+  padding: 13px; border: none; border-radius: 12px; font-size: 16px; font-weight: 600;
+  background: var(--card); color: var(--text);
+}
+.merge-actions .primary { background: var(--red); color: #fff; }

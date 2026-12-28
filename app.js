@@ -649,6 +649,22 @@
     }
   });
 
+  const normDay = d => (TRIP_DAYS.includes(d) ? d : "");
+  const dayText = d => (d ? `${dayNo(d)}일차 ${dayLabel(d)}` : "날짜 미정");
+  const placeKey = p => `${p.zh}|${normDay(p.day)}`;
+
+  // 친구 일정 중, 내 폰에 같은 장소가 다른 날짜로만 있는 것들
+  function findDayConflicts(data) {
+    const have = new Set(state.places.map(placeKey));
+    return (data.places || [])
+      .map((p, i) => ({ p, i }))
+      .filter(({ p }) => p && p.zh && !have.has(placeKey(p)))
+      .map(({ p, i }) => ({ i, p, mine: state.places.find(m => m.zh === p.zh) }))
+      .filter(c => c.mine);
+  }
+
+  let pendingImport = null;
+
   $("#import-btn").addEventListener("click", () => {
     const raw = $("#import-text").value.trim();
     let data;
@@ -657,12 +673,64 @@
     } catch {
       return toast("텍스트 형식이 올바르지 않아요");
     }
-    // 일정: 같은 날 같은 장소는 건너뜀
-    const key = p => `${p.zh}|${p.day || ""}`;
-    const have = new Set(state.places.map(key));
+    const conflicts = findDayConflicts(data);
+    if (!conflicts.length) return doImport(data, {});
+    pendingImport = { data, conflicts };
+    $("#merge-list").innerHTML = conflicts.map((c, k) => `
+      <li data-k="${k}">
+        <div class="merge-name">${esc(c.mine.ko || c.p.ko || c.p.zh)} <small>${esc(c.p.zh)}</small></div>
+        <div class="merge-opts">
+          <button class="active" data-pick="mine">내 날짜<small>${dayText(normDay(c.mine.day))}</small></button>
+          <button data-pick="friend">친구 날짜<small>${dayText(normDay(c.p.day))}</small></button>
+          <button data-pick="both">둘 다<small>두 날짜 모두</small></button>
+        </div>
+      </li>`).join("");
+    $("#merge").hidden = false;
+  });
+
+  $("#merge-list").addEventListener("click", e => {
+    const b = e.target.closest("[data-pick]");
+    if (!b) return;
+    b.parentElement.querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
+  });
+  $("#merge-cancel").addEventListener("click", () => {
+    pendingImport = null;
+    $("#merge").hidden = true;
+  });
+  $("#merge-ok").addEventListener("click", () => {
+    if (!pendingImport) return;
+    const picks = {};
+    $("#merge-list").querySelectorAll("li[data-k]").forEach(li => {
+      const c = pendingImport.conflicts[li.dataset.k];
+      picks[c.i] = { pick: li.querySelector(".active").dataset.pick, mine: c.mine };
+    });
+    const { data } = pendingImport;
+    pendingImport = null;
+    $("#merge").hidden = true;
+    doImport(data, picks);
+  });
+
+  // picks: 친구 일정 번호 → { pick: "mine" | "friend" | "both", mine: 내 일정 }
+  function doImport(data, picks) {
+    // 날짜 충돌: "친구 날짜"면 내 일정을 그 날로 옮기고(그날 맨 뒤로), 친구 것은 따로 추가하지 않음
+    let moved = 0;
+    for (const [i, { pick, mine }] of Object.entries(picks)) {
+      if (pick !== "friend") continue;
+      const p = data.places[i];
+      state.places = state.places.filter(x => x !== mine);
+      state.places.push({
+        ...mine, day: normDay(p.day),
+        time: mine.time || (/^\d{2}:\d{2}$/.test(p.time || "") ? p.time : ""),
+        memo: mine.memo || String(p.memo || ""), addr: mine.addr || String(p.addr || ""),
+        amap: mine.amap || parseAmapLink(p.amap) || ""
+      });
+      moved++;
+    }
+    // 일정: 같은 날 같은 장소는 건너뜀. 날짜 충돌은 "둘 다"일 때만 추가
+    const have = new Set(state.places.map(placeKey));
     let hasHotel = !!hotelPlace(); // 숙소는 하나만: 내 폰에 없을 때만 친구 숙소 표시를 가져옴
     const newPlaces = (data.places || [])
-      .filter(p => p && p.zh && !have.has(key(p)))
+      .filter((p, i) => p && p.zh && !have.has(placeKey(p)) && (!picks[i] || picks[i].pick === "both"))
       .map(p => {
         const hotel = !!p.hotel && !hasHotel;
         if (hotel) hasHotel = true;
@@ -713,8 +781,8 @@
     renderPhrases();
     renderExpenses();
     renderShop();
-    toast(`일정 ${newPlaces.length}, 문장 ${newPhrases.length}, 지출 ${newExp.length}, 쇼핑 ${newShop.length}개를 가져왔어요`);
-  });
+    toast(`일정 ${newPlaces.length}${moved ? `(날짜 옮김 ${moved})` : ""}, 문장 ${newPhrases.length}, 지출 ${newExp.length}, 쇼핑 ${newShop.length}개를 가져왔어요`);
+  }
 
   // ---------- 메뉴 ----------
   function renderMenu(q = "") {
