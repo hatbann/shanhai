@@ -639,7 +639,7 @@
   $("#export-btn").addEventListener("click", async () => {
     const payload = SHARE_PREFIX + JSON.stringify({
       v: 4, places: state.places, myPhrases: state.myPhrases, expenses: state.expenses,
-      shopping: state.shopping, todos: state.todos, names: state.names
+      shopping: state.shopping, names: state.names
     });
     try {
       await navigator.clipboard.writeText(payload);
@@ -774,29 +774,16 @@
       }));
     state.shopping = [...state.shopping, ...newShop];
 
-    // 할 일: 같은 내용은 건너뜀. 친구가 끝낸 건 끝낸 상태로 가져옴
-    const haveTodo = new Set(state.todos.map(t => t.text));
-    const newTodos = [];
-    for (const t of data.todos || []) {
-      const text = String(t?.text || "").trim();
-      if (!text || haveTodo.has(text)) continue;
-      haveTodo.add(text);
-      newTodos.push({ id: uid(), text, done: !!t.done });
-    }
-    state.todos = [...state.todos, ...newTodos];
-
     store.set("places", state.places);
     store.set("myPhrases", state.myPhrases);
     store.set("expenses", state.expenses);
     store.set("shopping", state.shopping);
-    store.set("todos", state.todos);
     $("#import-text").value = "";
     renderPlaces();
     renderPhrases();
     renderExpenses();
     renderShop();
-    renderTodos();
-    toast(`일정 ${newPlaces.length}${moved ? `(날짜 옮김 ${moved})` : ""}, 문장 ${newPhrases.length}, 지출 ${newExp.length}, 쇼핑 ${newShop.length}, 할 일 ${newTodos.length}개를 가져왔어요`);
+    toast(`일정 ${newPlaces.length}${moved ? `(날짜 옮김 ${moved})` : ""}, 문장 ${newPhrases.length}, 지출 ${newExp.length}, 쇼핑 ${newShop.length}개를 가져왔어요`);
   }
 
   // ---------- 메뉴 ----------
@@ -1170,6 +1157,47 @@
       state.todos = state.todos.filter(x => x.id !== t.id);
       saveTodos();
     }
+  });
+
+  // 할 일 공유 (할 일만 따로 주고받기)
+  const TODO_PREFIX = "SHANGHAI-TODO:";
+  $("#todo-export-btn").addEventListener("click", async () => {
+    if (!state.todos.length) return toast("보낼 할 일이 없어요");
+    const payload = TODO_PREFIX + JSON.stringify({ v: 1, todos: state.todos.map(t => ({ text: t.text, done: t.done })) });
+    try {
+      await navigator.clipboard.writeText(payload);
+      toast("할 일을 복사했어요. 카톡으로 친구에게 보내세요");
+    } catch {
+      $("#todo-import-text").value = payload;
+      $("#todo-import-text").select();
+      toast("자동 복사가 안 돼요. 칸의 텍스트를 직접 복사하세요");
+    }
+  });
+
+  $("#todo-import-btn").addEventListener("click", () => {
+    const raw = $("#todo-import-text").value.trim();
+    let data;
+    try {
+      const body = raw.startsWith(TODO_PREFIX) ? raw.slice(TODO_PREFIX.length)
+        : raw.startsWith(SHARE_PREFIX) ? raw.slice(SHARE_PREFIX.length) : raw;
+      data = JSON.parse(body);
+    } catch {
+      return toast("텍스트 형식이 올바르지 않아요");
+    }
+    if (!Array.isArray(data.todos)) return toast("할 일이 들어 있지 않은 텍스트예요");
+    // 같은 내용은 건너뜀. 친구가 끝낸 건 끝낸 상태로 가져옴
+    const have = new Set(state.todos.map(t => t.text));
+    const added = [];
+    for (const t of data.todos) {
+      const text = String(t?.text || "").trim();
+      if (!text || have.has(text)) continue;
+      have.add(text);
+      added.push({ id: uid(), text, done: !!t.done });
+    }
+    state.todos = [...state.todos, ...added];
+    $("#todo-import-text").value = "";
+    saveTodos();
+    toast(added.length ? `할 일 ${added.length}개를 가져왔어요` : "새로 가져올 할 일이 없어요");
   });
 
   // ---------- 시작 ----------

@@ -68,7 +68,7 @@
       <details class="custom">
         <summary>친구와 공유 (내보내기 / 가져오기)</summary>
         <div class="form">
-          <p class="hint">일정·내 문장·지출·쇼핑·할 일을 한 번에 보내요.</p>
+          <p class="hint">일정·내 문장·지출·쇼핑 리스트를 한 번에 보내요.</p>
           <button type="button" id="export-btn">내 데이터 복사하기</button>
           <textarea id="import-text" rows="3" placeholder="친구가 보낸 텍스트 붙여넣기"></textarea>
           <button type="button" id="import-btn">가져오기 (기존 데이터에 합치기)</button>
@@ -101,6 +101,15 @@
           </div>
         </form>
         <div id="todo-list"></div>
+        <details class="custom">
+          <summary>할 일 친구와 공유 (내보내기 / 가져오기)</summary>
+          <div class="form">
+            <p class="hint">할 일 목록만 보내요. 친구가 붙여넣으면 없는 항목만 추가돼요.</p>
+            <button type="button" id="todo-export-btn">내 할 일 복사하기</button>
+            <textarea id="todo-import-text" rows="3" placeholder="친구가 보낸 할 일 텍스트 붙여넣기"></textarea>
+            <button type="button" id="todo-import-btn">가져오기 (내 할 일에 합치기)</button>
+          </div>
+        </details>
       </div>
 
       <div id="list-shop" hidden>
