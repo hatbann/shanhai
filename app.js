@@ -634,12 +634,11 @@
     if (!document.hidden) { renderDday(); renderPlaces(); }
   });
 
-  // ---------- 공유 (일정·문장·지출·쇼핑) ----------
+  // ---------- 공유 (일정·문장) ----------
   const SHARE_PREFIX = "SHANGHAI-POCKET:";
   $("#export-btn").addEventListener("click", async () => {
     const payload = SHARE_PREFIX + JSON.stringify({
-      v: 4, places: state.places, myPhrases: state.myPhrases, expenses: state.expenses,
-      shopping: state.shopping, names: state.names
+      v: 5, places: state.places, myPhrases: state.myPhrases
     });
     try {
       await navigator.clipboard.writeText(payload);
@@ -747,43 +746,16 @@
     const newPhrases = (data.myPhrases || [])
       .filter(p => p && p.zh && !havePh.has(p.zh))
       .map(p => ({ ko: String(p.ko || ""), zh: String(p.zh), py: String(p.py || "") }));
-    // 지출: id로 중복 제거. 친구 폰에서 이름이 반대로 돼 있으면(나↔친구) 낸 사람도 바꿈
-    const swap = data.names && data.names.a === state.names.b && data.names.b === state.names.a && data.names.a !== data.names.b;
-    const haveExp = new Set(state.expenses.map(x => x.id));
-    const newExp = (data.expenses || [])
-      .filter(x => x && x.id && !haveExp.has(x.id) && Number(x.cny) > 0)
-      .map(x => ({
-        id: String(x.id), day: TRIP_DAYS.includes(x.day) ? x.day : TRIP_DAYS[0], cny: Number(x.cny),
-        item: String(x.item || ""), split: ["half", "self", "other"].includes(x.split) ? x.split : "half",
-        payer: swap ? (x.payer === "a" ? "b" : "a") : (x.payer === "b" ? "b" : "a")
-      }));
-
+    // 지출·쇼핑은 각자 폰에만 둠 (예전 버전 친구가 보내도 가져오지 않음)
     state.places = [...state.places, ...newPlaces];
     state.myPhrases = [...state.myPhrases, ...newPhrases];
-    state.expenses = [...state.expenses, ...newExp];
-
-    // 쇼핑: id로 중복 제거. 연결된 지출이 없으면 연결만 끊음
-    const haveShop = new Set(state.shopping.map(s => s.id));
-    const expIds = new Set(state.expenses.map(x => x.id));
-    const newShop = (data.shopping || [])
-      .filter(s => s && s.id && s.what && !haveShop.has(s.id))
-      .map(s => ({
-        id: String(s.id), what: String(s.what), who: String(s.who || ""), zh: String(s.zh || ""),
-        bought: !!s.bought, price: Number(s.price) > 0 ? Number(s.price) : 0,
-        expId: expIds.has(s.expId) ? String(s.expId) : ""
-      }));
-    state.shopping = [...state.shopping, ...newShop];
 
     store.set("places", state.places);
     store.set("myPhrases", state.myPhrases);
-    store.set("expenses", state.expenses);
-    store.set("shopping", state.shopping);
     $("#import-text").value = "";
     renderPlaces();
     renderPhrases();
-    renderExpenses();
-    renderShop();
-    toast(`일정 ${newPlaces.length}${moved ? `(날짜 옮김 ${moved})` : ""}, 문장 ${newPhrases.length}, 지출 ${newExp.length}, 쇼핑 ${newShop.length}개를 가져왔어요`);
+    toast(`일정 ${newPlaces.length}${moved ? `(날짜 옮김 ${moved})` : ""}, 문장 ${newPhrases.length}개를 가져왔어요`);
   }
 
   // ---------- 메뉴 ----------
