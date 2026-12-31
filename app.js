@@ -23,6 +23,8 @@
     places: store.get("places", []),
     expenses: store.get("expenses", []),
     shopping: store.get("shopping", []),
+    todos: store.get("todos", []),
+    listTab: store.get("listTab", "todo"),
     names: store.get("names", { a: "나", b: "친구" }),
     rate: store.get("rate", 200),
     phraseCat: "기본",
@@ -636,8 +638,8 @@
   const SHARE_PREFIX = "SHANGHAI-POCKET:";
   $("#export-btn").addEventListener("click", async () => {
     const payload = SHARE_PREFIX + JSON.stringify({
-      v: 3, places: state.places, myPhrases: state.myPhrases, expenses: state.expenses,
-      shopping: state.shopping, names: state.names
+      v: 4, places: state.places, myPhrases: state.myPhrases, expenses: state.expenses,
+      shopping: state.shopping, todos: state.todos, names: state.names
     });
     try {
       await navigator.clipboard.writeText(payload);
@@ -772,16 +774,29 @@
       }));
     state.shopping = [...state.shopping, ...newShop];
 
+    // 할 일: 같은 내용은 건너뜀. 친구가 끝낸 건 끝낸 상태로 가져옴
+    const haveTodo = new Set(state.todos.map(t => t.text));
+    const newTodos = [];
+    for (const t of data.todos || []) {
+      const text = String(t?.text || "").trim();
+      if (!text || haveTodo.has(text)) continue;
+      haveTodo.add(text);
+      newTodos.push({ id: uid(), text, done: !!t.done });
+    }
+    state.todos = [...state.todos, ...newTodos];
+
     store.set("places", state.places);
     store.set("myPhrases", state.myPhrases);
     store.set("expenses", state.expenses);
     store.set("shopping", state.shopping);
+    store.set("todos", state.todos);
     $("#import-text").value = "";
     renderPlaces();
     renderPhrases();
     renderExpenses();
     renderShop();
-    toast(`일정 ${newPlaces.length}${moved ? `(날짜 옮김 ${moved})` : ""}, 문장 ${newPhrases.length}, 지출 ${newExp.length}, 쇼핑 ${newShop.length}개를 가져왔어요`);
+    renderTodos();
+    toast(`일정 ${newPlaces.length}${moved ? `(날짜 옮김 ${moved})` : ""}, 문장 ${newPhrases.length}, 지출 ${newExp.length}, 쇼핑 ${newShop.length}, 할 일 ${newTodos.length}개를 가져왔어요`);
   }
 
   // ---------- 메뉴 ----------
@@ -1091,6 +1106,72 @@
     }
   });
 
+  // ---------- 리스트: 할 일 / 쇼핑 ----------
+  function renderListTab() {
+    $("#list-chips").querySelectorAll("[data-list]").forEach(b =>
+      b.classList.toggle("active", b.dataset.list === state.listTab));
+    $("#list-todo").hidden = state.listTab !== "todo";
+    $("#list-shop").hidden = state.listTab !== "shop";
+  }
+  $("#list-chips").addEventListener("click", e => {
+    const b = e.target.closest("[data-list]");
+    if (!b) return;
+    state.listTab = b.dataset.list;
+    store.set("listTab", state.listTab);
+    renderListTab();
+  });
+
+  function saveTodos() {
+    store.set("todos", state.todos);
+    renderTodos();
+  }
+
+  const todoRow = t => `
+    <div class="shop-row ${t.done ? "bought" : ""}" data-id="${t.id}">
+      <button class="shop-check" data-act="toggle" aria-label="${t.done ? "안 했어요로 바꾸기" : "했어요"}">${t.done ? "✓" : ""}</button>
+      <div class="shop-main" data-act="toggle"><div class="shop-what">${esc(t.text)}</div></div>
+      <button class="icon-btn" data-act="del" aria-label="삭제">🗑</button>
+    </div>`;
+
+  function renderTodos() {
+    const todo = state.todos.filter(t => !t.done);
+    const done = state.todos.filter(t => t.done);
+    $("#todo-summary").textContent = state.todos.length
+      ? `남은 것 ${todo.length} · 끝난 것 ${done.length}${!todo.length ? " 🎉" : ""}`
+      : "";
+    $("#todo-list").innerHTML = state.todos.length ? `
+      ${todo.length ? `<div class="shop-group"><h3>할 것</h3>${todo.map(todoRow).join("")}</div>` : ""}
+      ${done.length ? `<div class="shop-group"><h3>끝난 것</h3>${done.map(todoRow).join("")}</div>` : ""}`
+      : `<p class="empty">할 일이나 챙길 것을 적어 두세요.<br>예: 여권, 보조배터리, 디즈니 앱 깔기</p>`;
+  }
+
+  $("#todo-form").addEventListener("submit", e => {
+    e.preventDefault();
+    const input = e.target.elements.text;
+    const text = input.value.trim();
+    if (!text) return;
+    if (state.todos.some(t => t.text === text)) return toast("이미 있는 항목이에요");
+    state.todos = [...state.todos, { id: uid(), text, done: false }];
+    input.value = "";
+    input.focus();
+    saveTodos();
+  });
+
+  $("#todo-list").addEventListener("click", e => {
+    const row = e.target.closest("[data-id]");
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (!row || !act) return;
+    const t = state.todos.find(x => x.id === row.dataset.id);
+    if (act === "toggle") {
+      t.done = !t.done;
+      saveTodos();
+    }
+    if (act === "del" && confirm(`"${t.text}"을(를) 지울까요?`)) {
+      state.todos = state.todos.filter(x => x.id !== t.id);
+      saveTodos();
+    }
+  });
+
   // ---------- 시작 ----------
   state.day = todayInTrip() ? localISO() : "all";
 
@@ -1101,6 +1182,8 @@
   renderQuick();
   renderExpenses();
   renderShop();
+  renderTodos();
+  renderListTab();
 
   if ("serviceWorker" in navigator) {
     // 새 버전이 배포되면 바로 받아서 화면을 새로 고침

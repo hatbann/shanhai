@@ -212,6 +212,9 @@ h2 { font-size: 15px; color: var(--muted); margin: 20px 0 8px; }
 .shop-summary:empty { display: none; }
 .shop-form { background: var(--card); border-radius: var(--radius); padding: 14px; margin-top: 0; }
 .shop-form .who { flex: 0 0 34%; }
+.todo-form { margin-bottom: 0; }
+.todo-form .row button { flex: none; padding: 11px 16px; }
+#list-chips { margin-bottom: 10px; }
 .shop-group { background: var(--card); border-radius: var(--radius); padding: 4px 8px 4px 14px; margin-top: 10px; }
 .shop-group h3 { font-size: 13px; color: var(--muted); margin: 10px 0 2px; }
 .shop-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
