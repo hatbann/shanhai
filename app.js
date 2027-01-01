@@ -170,8 +170,15 @@
   }
 
   // place가 있으면 지도·수정 버튼들을 보여줌
+  // 크게 보여주기 글씨 크기: 글자 수가 많을수록 작게 (한자 1, 영문·숫자·기호는 0.55로 셈)
+  function zhSize(text) {
+    const n = [...text].reduce((sum, ch) => sum + (/[\u3400-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]/.test(ch) ? 1 : 0.55), 0);
+    return n <= 4 ? "xl" : n <= 8 ? "l" : n <= 14 ? "m" : "s";
+  }
+
   function openShow({ zh, sub = "", py = "", ko = "", place = null }) {
     $("#show-zh").textContent = zh;
+    $("#show-zh").dataset.size = zhSize(zh);
     $("#show-sub").textContent = sub;
     $("#show-py").textContent = py;
     $("#show-ko").textContent = ko;
